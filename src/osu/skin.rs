@@ -108,6 +108,7 @@ impl SkinFiles {
     pub fn image(&self, name: &str) -> Option<(PathBuf, f32)> {
         let base = name.replace('\\', "/").to_lowercase();
         let base = base.trim_end_matches(".png").trim_end_matches(".jpg");
+        let base = base.strip_suffix("@2x").unwrap_or(base);
         let order = if self.hd {
             [("@2x", 2.0), ("", 1.0)]
         } else {

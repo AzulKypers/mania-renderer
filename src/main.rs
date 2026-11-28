@@ -31,6 +31,7 @@ fn test_settings(args: &[String]) -> job::JobSettings {
         results: std::env::var("NORESULTS").is_err(),
         map_hs_volume: std::env::var("MAPVOL").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
         skin_hs_volume: std::env::var("SKINVOL").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
+        music_volume: std::env::var("MUSICVOL").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
         width: std::env::var("W")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -45,7 +46,7 @@ fn test_settings(args: &[String]) -> job::JobSettings {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(config.dim_level.map(|d| d as f32 / 100.0).unwrap_or(0.8)),
-        bpm_scale: config.bpm_scale,
+        bpm_scale: std::env::var("NOBPM").is_err(),
         decimal_comma: false,
         storyboard: std::env::var("NOSB").is_err(),
         video: std::env::var("NOVIDEO").is_err(),

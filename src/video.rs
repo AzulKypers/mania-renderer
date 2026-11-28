@@ -282,7 +282,7 @@ pub fn build_audio(
         for (i, out) in mix.iter_mut().enumerate() {
             let src = i as i64 - shift;
             if src >= 0 && (src as usize) < music.len() {
-                *out += music[src as usize] * 0.8;
+                *out += music[src as usize] * 0.8 * scene.opts.music_volume;
             }
         }
     }

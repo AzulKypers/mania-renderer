@@ -548,6 +548,7 @@ impl App {
             results: self.s.show_results,
             map_hs_volume: self.s.map_hs_volume.min(100) as f32 / 100.0,
             skin_hs_volume: self.s.skin_hs_volume.min(100) as f32 / 100.0,
+            music_volume: self.s.music_volume.min(100) as f32 / 100.0,
             width: match self.s.height { 720 => 1280, 480 => 854, _ => 1920 },
             height: match self.s.height { 720 => 720, 480 => 480, _ => 1080 },
             fps: match self.s.video_fps { 120 | 144 | 165 | 240 | 300 | 360 | 480 => self.s.video_fps, _ => 60 },
@@ -559,7 +560,7 @@ impl App {
                     .map(|d| d.min(100) as f32 / 100.0)
                     .unwrap_or(0.8)
             },
-            bpm_scale: cfg.bpm_scale,
+            bpm_scale: self.s.bpm_scroll,
             decimal_comma: false,
             storyboard: self.s.story,
             video: self.s.bg_video,
@@ -1840,6 +1841,16 @@ impl App {
             },
         );
 
+        let bpm_t = self.t("bpm_scroll");
+        widgets::toggle(ui, r(28.0, 508.0, 200.0, 26.0), &mut self.s.bpm_scroll, &bpm_t, enabled)
+            .on_hover_text(self.t("bpm_scroll_tip"));
+        widgets::label(ui, r(236.0, 508.0, 70.0, 26.0), &self.t("music_vol"), theme::TEXT, 13.0);
+        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(r(306.0, 510.0, 156.0, 22.0)), |ui| {
+            ui.add_enabled_ui(enabled, |ui| {
+                ui.spacing_mut().slider_width = 100.0;
+                ui.add(egui::Slider::new(&mut self.s.music_volume, 0..=100).suffix("%"));
+            });
+        });
         let vol_rows = [(500.0f32, self.t("map_hs_vol"), 0usize), (720.0f32, self.t("skin_hs_vol"), 1usize)];
         for (x, label, which) in vol_rows {
             widgets::label(ui, r(x, 510.0, 104.0, 26.0), &label, theme::TEXT, 13.0);

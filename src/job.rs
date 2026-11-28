@@ -20,6 +20,7 @@ pub struct JobSettings {
     pub results: bool,
     pub map_hs_volume: f32,
     pub skin_hs_volume: f32,
+    pub music_volume: f32,
     pub width: u32,
     pub height: u32,
     pub fps: u32,
@@ -208,6 +209,7 @@ pub fn prepare(
         results: settings.results,
         map_hs_volume: settings.map_hs_volume,
         skin_hs_volume: settings.skin_hs_volume,
+        music_volume: settings.music_volume,
         player: rep
             .as_ref()
             .map(|r| r.player.clone())

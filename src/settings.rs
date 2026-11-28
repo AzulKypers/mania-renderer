@@ -47,6 +47,10 @@ pub struct Settings {
     pub map_hs_volume: u32,
     #[serde(rename = "skinHitsoundVolume")]
     pub skin_hs_volume: u32,
+    #[serde(rename = "bpmScroll")]
+    pub bpm_scroll: bool,
+    #[serde(rename = "musicVolume")]
+    pub music_volume: u32,
 }
 
 impl Default for Settings {
@@ -84,6 +88,8 @@ impl Default for Settings {
             show_score: true,
             map_hs_volume: 100,
             skin_hs_volume: 100,
+            bpm_scroll: true,
+            music_volume: 100,
         }
     }
 }

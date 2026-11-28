@@ -42,6 +42,7 @@ pub struct SceneOptions {
     pub replay_stats: Option<ReplayStats>,
     pub map_hs_volume: f32,
     pub skin_hs_volume: f32,
+    pub music_volume: f32,
 }
 
 #[derive(Clone, Copy)]

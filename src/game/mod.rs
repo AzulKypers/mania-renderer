@@ -334,11 +334,12 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
     ticks.sort_by(|a, b| a.partial_cmp(b).unwrap());
 
     let total = map.notes.len().max(1) as f64;
-    let multiplier = if mods & (MOD_EASY | MOD_HALF_TIME) != 0 {
-        0.5
-    } else {
-        1.0
-    };
+    let mut multiplier = 1.0;
+    for m in [MOD_EASY, MOD_HALF_TIME, 1] {
+        if mods & m != 0 {
+            multiplier *= 0.5;
+        }
+    }
     let unit = 1_000_000.0 * multiplier * 0.5 / total;
     let mut snapshots = Vec::with_capacity(judgements.len() + ticks.len() + 1);
     let mut s = Snapshot {

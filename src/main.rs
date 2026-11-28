@@ -10,6 +10,7 @@ mod render;
 mod settings;
 mod storyboard;
 mod ui;
+mod updater;
 mod video;
 mod worker;
 
@@ -32,6 +33,7 @@ fn test_settings(args: &[String]) -> job::JobSettings {
         map_hs_volume: std::env::var("MAPVOL").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
         skin_hs_volume: std::env::var("SKINVOL").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
         music_volume: std::env::var("MUSICVOL").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
+        auto_mods: std::env::var("AUTOMODS").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
         width: std::env::var("W")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -244,6 +246,21 @@ fn main() {
                     Err(e) => println!("ERR	0	0	0	{} {e}", path.trim()),
                 }
             }
+        }
+        Some("updatetest") => match updater::check() {
+            Ok(Some(release)) => {
+                println!("nueva version {} (actual {})", release.version, updater::current_version());
+                match updater::install(&release, &|p| if p % 50 == 0 { println!("  {p}%") }) {
+                    Ok(exe) => println!("instalada en {}", exe.display()),
+                    Err(e) => println!("error: {e:#}"),
+                }
+            }
+            Ok(None) => println!("sin actualizaciones (actual {})", updater::current_version()),
+            Err(e) => println!("no se pudo revisar: {e:#}"),
+        },
+        Some("modcheck") if args.len() >= 3 => {
+            let m: u32 = args[2].parse().unwrap_or(0);
+            println!("{m} -> {}", job::sanitize_mods(m));
         }
         Some("findscore") if args.len() >= 5 => {
             let settings = test_settings(&args[4..]);

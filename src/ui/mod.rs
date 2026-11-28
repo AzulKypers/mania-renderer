@@ -34,6 +34,7 @@ struct ClipPlayer {
     started: Option<std::time::Instant>,
     offset: f64,
     output: Option<(rodio::OutputStream, rodio::Sink)>,
+    volume: f32,
 }
 
 impl ClipPlayer {
@@ -62,6 +63,7 @@ impl ClipPlayer {
             if let Ok(sink) = rodio::Sink::try_new(&handle) {
                 if let Ok(decoder) = rodio::Decoder::new(std::io::Cursor::new(self.audio.clone())) {
                     use rodio::Source;
+                    sink.set_volume(self.volume);
                     sink.append(
                         decoder.skip_duration(std::time::Duration::from_secs_f64(self.offset)),
                     );
@@ -133,7 +135,11 @@ struct App {
     logo: Option<TextureHandle>,
     show_credits: bool,
     show_help: bool,
+    show_mods: bool,
     installing_ffmpeg: bool,
+    update: Option<crate::updater::Release>,
+    update_progress: Option<i32>,
+    update_error: Option<String>,
     editor: Option<Editor>,
     show_welcome: bool,
     confirm_exit: bool,
@@ -274,6 +280,10 @@ impl App {
         let (tx, rx) = channel();
         let (enc_tx, enc_rx) = channel();
         worker::detect_encoders(enc_tx);
+        crate::updater::remove_leftovers();
+        if !std::env::vars().any(|(k, _)| k.starts_with("MR_TEST_")) || std::env::var("MR_UPDATE_JSON").is_ok() {
+            worker::run_update_check(tx.clone());
+        }
         let mut app = App {
             show_welcome: s.osu_dir.is_empty(),
             s,
@@ -316,7 +326,11 @@ impl App {
             logo: None,
             show_credits: false,
             show_help: false,
+            show_mods: std::env::var("MR_TEST_MODS").is_ok(),
             installing_ffmpeg: false,
+            update: None,
+            update_progress: None,
+            update_error: None,
             editor: None,
         };
         if std::env::var("MR_TEST_HELP").is_ok() {
@@ -549,6 +563,7 @@ impl App {
             map_hs_volume: self.s.map_hs_volume.min(100) as f32 / 100.0,
             skin_hs_volume: self.s.skin_hs_volume.min(100) as f32 / 100.0,
             music_volume: self.s.music_volume.min(100) as f32 / 100.0,
+            auto_mods: self.s.auto_mods,
             width: match self.s.height { 720 => 1280, 480 => 854, _ => 1920 },
             height: match self.s.height { 720 => 720, 480 => 480, _ => 1080 },
             fps: match self.s.video_fps { 120 | 144 | 165 | 240 | 300 | 360 | 480 => self.s.video_fps, _ => 60 },
@@ -560,7 +575,7 @@ impl App {
                     .map(|d| d.min(100) as f32 / 100.0)
                     .unwrap_or(0.8)
             },
-            bpm_scale: self.s.bpm_scroll,
+            bpm_scale: true,
             decimal_comma: false,
             storyboard: self.s.story,
             video: self.s.bg_video,
@@ -807,6 +822,7 @@ impl App {
                         started: None,
                         offset: 0.0,
                         output: None,
+                        volume: self.s.preview_volume.min(100) as f32 / 100.0,
                     };
                     player.play();
                     self.clip = Some(player);
@@ -820,6 +836,27 @@ impl App {
                     };
                     self.progress = if p < 0 { 1.0 } else { p as f32 / 100.0 };
                 }
+                Event::UpdateAvailable(release) => {
+                    if release.version != self.s.skip_update {
+                        self.update = Some(release);
+                    }
+                }
+                Event::UpdateProgress(p) => {
+                    self.update_progress = Some(p);
+                }
+                Event::UpdateDone(result) => match result {
+                    Ok(exe) => {
+                        self.s.save();
+                        crate::settings::save_overlays(&self.overlays);
+                        crate::updater::restart(&exe);
+                        self.allow_close = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    Err(e) => {
+                        self.update_progress = None;
+                        self.update_error = Some(e);
+                    }
+                },
                 Event::FfmpegDone(result) => {
                     self.installing_ffmpeg = false;
                     self.progress = 0.0;
@@ -1198,6 +1235,20 @@ impl App {
             self.selected.clear();
             if !self.s.auto {
                 self.map_path.clear();
+            }
+        }
+        if self.s.auto {
+            let list = mods_short(self.s.auto_mods);
+            let count = list.split_whitespace().count();
+            let label = if count == 0 { self.t("mods_btn") } else { format!("{} ({count})", self.t("mods_btn")) };
+            if widgets::tri_button(ui, r(358.0, 226.0, 102.0, 30.0), &label, None, &flat, enabled, time)
+                .on_hover_text(list.clone())
+                .clicked()
+            {
+                self.show_mods = true;
+            }
+            if count > 0 {
+                widgets::note(ui, r(358.0, 260.0, 102.0, 30.0), &list, theme::SALMON);
             }
         }
 
@@ -1841,13 +1892,10 @@ impl App {
             },
         );
 
-        let bpm_t = self.t("bpm_scroll");
-        widgets::toggle(ui, r(28.0, 508.0, 200.0, 26.0), &mut self.s.bpm_scroll, &bpm_t, enabled)
-            .on_hover_text(self.t("bpm_scroll_tip"));
-        widgets::label(ui, r(236.0, 508.0, 70.0, 26.0), &self.t("music_vol"), theme::TEXT, 13.0);
-        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(r(306.0, 510.0, 156.0, 22.0)), |ui| {
+        widgets::label(ui, r(28.0, 508.0, 104.0, 26.0), &self.t("music_vol"), theme::TEXT, 13.0);
+        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(r(134.0, 510.0, 326.0, 22.0)), |ui| {
             ui.add_enabled_ui(enabled, |ui| {
-                ui.spacing_mut().slider_width = 100.0;
+                ui.spacing_mut().slider_width = 260.0;
                 ui.add(egui::Slider::new(&mut self.s.music_volume, 0..=100).suffix("%"));
             });
         });
@@ -2092,6 +2140,9 @@ impl App {
         );
         let time = self.start_time.elapsed().as_secs_f64();
         let mut action = 0;
+        let t_vol = self.t("preview_vol");
+        let mut preview_volume = self.s.preview_volume.min(100);
+        let mut volume_changed = false;
         egui::Area::new(egui::Id::new("clip_area"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(0.0, 0.0))
@@ -2189,12 +2240,28 @@ impl App {
                     widgets::font(12.5),
                     theme::DIM,
                 );
+                ui.painter().text(pos2(478.0, 621.0), Align2::LEFT_CENTER, &t_vol, widgets::font(13.0), theme::TEXT);
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(548.0, 610.0), vec2(156.0, 22.0))), |ui| {
+                    ui.spacing_mut().slider_width = 96.0;
+                    if ui.add(egui::Slider::new(&mut preview_volume, 0..=100).suffix("%")).changed() {
+                        volume_changed = true;
+                    }
+                });
             });
         if ctx.input(|i| i.key_pressed(Key::Space)) {
             action = 1;
         }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             action = 3;
+        }
+        if volume_changed {
+            self.s.preview_volume = preview_volume;
+            if let Some(p) = self.clip.as_mut() {
+                p.volume = preview_volume as f32 / 100.0;
+                if let Some((_, sink)) = &p.output {
+                    sink.set_volume(p.volume);
+                }
+            }
         }
         let player = self.clip.as_mut().unwrap();
         match action {
@@ -2779,6 +2846,140 @@ impl App {
         }
     }
 
+    fn draw_update(&mut self, ctx: &egui::Context) {
+        let Some(release) = self.update.clone() else {
+            return;
+        };
+        let mut action = 0;
+        let time = self.start_time.elapsed().as_secs_f64();
+        let title = self.t("update_title");
+        let text = self.tf("update_text", &[release.version.clone(), crate::updater::current_version().to_string()]);
+        let busy = self.update_progress.is_some();
+        egui::Area::new(egui::Id::new("update"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos2(0.0, 0.0))
+            .show(ctx, |ui| {
+                let screen = ctx.screen_rect();
+                ui.allocate_rect(screen, Sense::click());
+                ui.painter().rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(170));
+                let card = Rect::from_center_size(screen.center(), vec2(540.0, 300.0));
+                widgets::section(ui, card, &title);
+                let galley = ui.painter().layout(text.clone(), widgets::font(14.5), theme::TEXT, 500.0);
+                ui.painter().galley(card.min + vec2(20.0, 44.0), galley, theme::TEXT);
+                let notes: String = release.notes.lines().filter(|l| !l.trim().is_empty()).take(6).collect::<Vec<_>>().join("\n");
+                if !notes.is_empty() {
+                    let g = ui.painter().layout(notes, widgets::font(12.0), theme::DIM, 500.0);
+                    ui.painter().with_clip_rect(Rect::from_min_size(card.min + vec2(20.0, 92.0), vec2(500.0, 110.0)))
+                        .galley(card.min + vec2(20.0, 92.0), g, theme::DIM);
+                }
+                let bottom = card.min + vec2(20.0, 222.0);
+                if let Some(p) = self.update_progress {
+                    widgets::progress(ui, Rect::from_min_size(bottom + vec2(0.0, 10.0), vec2(500.0, 6.0)), p as f32 / 100.0);
+                    ui.painter().text(bottom + vec2(0.0, 36.0), Align2::LEFT_CENTER, self.tf("update_downloading", &[p.max(0).to_string()]), widgets::font(13.0), theme::DIM);
+                    return;
+                }
+                if let Some(err) = &self.update_error {
+                    ui.painter().text(card.min + vec2(20.0, 208.0), Align2::LEFT_CENTER, self.tf("update_failed", &[err.clone()]), widgets::font(12.0), theme::CORAL);
+                }
+                let main = TriStyle { base: theme::TEAL, triangles: true, seed: 31, size: 14.0, drift: true, ..Default::default() };
+                let main_label = if release.asset.is_some() { self.t("update_now") } else { self.t("update_open") };
+                if widgets::tri_button(ui, Rect::from_min_size(bottom, vec2(200.0, 48.0)), &main_label, None, &main, !busy, time).clicked() {
+                    action = 1;
+                }
+                if widgets::tri_button(ui, Rect::from_min_size(bottom + vec2(208.0, 0.0), vec2(140.0, 48.0)), &self.t("update_later"), None, &TriStyle::default(), true, time).clicked() {
+                    action = 2;
+                }
+                if widgets::tri_button(ui, Rect::from_min_size(bottom + vec2(356.0, 0.0), vec2(144.0, 48.0)), &self.t("update_skip"), None, &TriStyle::default(), true, time).clicked() {
+                    action = 3;
+                }
+            });
+        match action {
+            1 => {
+                if release.asset.is_some() {
+                    self.update_error = None;
+                    self.update_progress = Some(0);
+                    worker::run_update_install(release, self.tx.clone());
+                } else {
+                    open_url(&release.page);
+                    self.update = None;
+                }
+            }
+            2 => self.update = None,
+            3 => {
+                self.s.skip_update = release.version.clone();
+                self.s.save();
+                self.update = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_mods_picker(&mut self, ctx: &egui::Context) {
+        if !self.show_mods {
+            return;
+        }
+        let es = self.s.lang == "es";
+        let time = self.start_time.elapsed().as_secs_f64();
+        let mut mods = self.s.auto_mods;
+        let mut close = false;
+        let title = self.t("mods_title");
+        egui::Area::new(egui::Id::new("mods_picker"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos2(0.0, 0.0))
+            .show(ctx, |ui| {
+                let screen = ctx.screen_rect();
+                ui.allocate_rect(screen, Sense::click());
+                ui.painter().rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(170));
+                let card = Rect::from_center_size(screen.center(), vec2(620.0, 470.0));
+                widgets::section(ui, card, &title);
+                for (row, group) in MOD_ROWS.iter().enumerate() {
+                    ui.painter().text(
+                        card.min + vec2(20.0, 58.0 + row as f32 * 62.0),
+                        Align2::LEFT_CENTER,
+                        if es { group.0[1] } else { group.0[0] },
+                        widgets::font(12.5),
+                        theme::DIM,
+                    );
+                    for (i, m) in group.1.iter().enumerate() {
+                        let rect = Rect::from_min_size(
+                            card.min + vec2(20.0 + i as f32 * 58.0, 70.0 + row as f32 * 62.0),
+                            vec2(54.0, 28.0),
+                        );
+                        let on = mods & m.bits == m.bits;
+                        if widgets::segment(ui, rect, on, m.short, true)
+                            .on_hover_text(if es { m.name[1] } else { m.name[0] })
+                            .clicked()
+                        {
+                            mods = toggle_mod(mods, m);
+                        }
+                    }
+                }
+                let note = if es {
+                    "Autopilot, Relax, Spun Out, Touch Device y Target Practice no existen en osu!mania."
+                } else {
+                    "Autopilot, Relax, Spun Out, Touch Device and Target Practice do not exist in osu!mania."
+                };
+                ui.painter().text(card.min + vec2(20.0, 386.0), Align2::LEFT_CENTER, note, widgets::font(11.5), theme::DIM);
+                let done = TriStyle { base: theme::TEAL, triangles: true, seed: 41, size: 14.0, drift: true, ..Default::default() };
+                if widgets::tri_button(ui, Rect::from_min_size(card.min + vec2(440.0, 410.0), vec2(160.0, 40.0)), &self.t("done"), None, &done, true, time).clicked() {
+                    close = true;
+                }
+                if widgets::tri_button(ui, Rect::from_min_size(card.min + vec2(272.0, 410.0), vec2(160.0, 40.0)), &self.t("mods_clear"), None, &TriStyle::default(), true, time).clicked() {
+                    mods = 0;
+                }
+            });
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            close = true;
+        }
+        if mods != self.s.auto_mods {
+            self.s.auto_mods = mods;
+            self.s.save();
+        }
+        if close {
+            self.show_mods = false;
+        }
+    }
+
     fn draw_welcome(&mut self, ctx: &egui::Context) {
         if !self.show_welcome {
             return;
@@ -2855,6 +3056,85 @@ impl App {
     }
 }
 
+struct ModDef {
+    bits: u32,
+    short: &'static str,
+    name: [&'static str; 2],
+    group: u8,
+}
+
+const fn md(bits: u32, short: &'static str, en: &'static str, es: &'static str, group: u8) -> ModDef {
+    ModDef { bits, short, name: [en, es], group }
+}
+
+const MOD_ROWS: [([&str; 2], &[ModDef]); 5] = [
+    (["Difficulty reduction", "Reducen la dificultad"], &[
+        md(1 << 1, "EZ", "Easy", "Easy", 1),
+        md(1 << 0, "NF", "No Fail", "No Fail", 2),
+        md(1 << 8, "HT", "Half Time", "Half Time", 3),
+    ]),
+    (["Difficulty increase", "Aumentan la dificultad"], &[
+        md(1 << 4, "HR", "Hard Rock", "Hard Rock", 1),
+        md(1 << 5, "SD", "Sudden Death", "Sudden Death", 2),
+        md((1 << 14) | (1 << 5), "PF", "Perfect", "Perfect", 2),
+        md(1 << 6, "DT", "Double Time", "Double Time", 3),
+        md((1 << 9) | (1 << 6), "NC", "Nightcore", "Nightcore", 3),
+        md(1 << 20, "FI", "Fade In", "Fade In", 4),
+        md(1 << 3, "HD", "Hidden", "Hidden", 4),
+        md(1 << 10, "FL", "Flashlight", "Flashlight", 0),
+    ]),
+    (["Conversion", "Conversión"], &[
+        md(1 << 21, "RD", "Random", "Random", 5),
+        md(1 << 30, "MR", "Mirror", "Mirror", 5),
+        md(1 << 25, "CO", "Co-op", "Co-op", 0),
+    ]),
+    (["Keys", "Teclas"], &[
+        md(1 << 26, "1K", "1 Key", "1 tecla", 6),
+        md(1 << 28, "2K", "2 Keys", "2 teclas", 6),
+        md(1 << 27, "3K", "3 Keys", "3 teclas", 6),
+        md(1 << 15, "4K", "4 Keys", "4 teclas", 6),
+        md(1 << 16, "5K", "5 Keys", "5 teclas", 6),
+        md(1 << 17, "6K", "6 Keys", "6 teclas", 6),
+        md(1 << 18, "7K", "7 Keys", "7 teclas", 6),
+        md(1 << 19, "8K", "8 Keys", "8 teclas", 6),
+        md(1 << 24, "9K", "9 Keys", "9 teclas", 6),
+    ]),
+    (["Special", "Especiales"], &[
+        md(1 << 29, "V2", "ScoreV2", "ScoreV2", 0),
+        md(1 << 22, "CN", "Cinema (only background)", "Cinema (solo el fondo)", 0),
+    ]),
+];
+
+fn toggle_mod(mods: u32, m: &ModDef) -> u32 {
+    if mods & m.bits == m.bits {
+        return mods & !m.bits;
+    }
+    let mut out = mods;
+    if m.group != 0 {
+        for row in MOD_ROWS.iter() {
+            for other in row.1.iter() {
+                if other.group == m.group {
+                    out &= !other.bits;
+                }
+            }
+        }
+    }
+    out | m.bits
+}
+
+fn mods_short(mods: u32) -> String {
+    let mut out = Vec::new();
+    for row in MOD_ROWS.iter() {
+        for m in row.1.iter() {
+            let covered = row.1.iter().any(|o| o.bits != m.bits && o.bits & m.bits == m.bits && mods & o.bits == o.bits);
+            if mods & m.bits == m.bits && !covered {
+                out.push(m.short);
+            }
+        }
+    }
+    out.join(" ")
+}
+
 fn open_url(url: &str) {
     #[cfg(windows)]
     {
@@ -2929,6 +3209,8 @@ impl App {
         self.draw_clip(ctx);
         self.draw_editor(ctx);
         self.draw_welcome(ctx);
+        self.draw_update(ctx);
+        self.draw_mods_picker(ctx);
         if self.confirm_exit {
             self.confirm_exit = false;
             let answer = rfd::MessageDialog::new()

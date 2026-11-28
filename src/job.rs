@@ -21,6 +21,7 @@ pub struct JobSettings {
     pub map_hs_volume: f32,
     pub skin_hs_volume: f32,
     pub music_volume: f32,
+    pub auto_mods: u32,
     pub width: u32,
     pub height: u32,
     pub fps: u32,
@@ -142,6 +143,40 @@ fn replay_date(ticks: i64) -> String {
     }
 }
 
+pub fn sanitize_mods(mut mods: u32) -> u32 {
+    let has = |m: u32, x: u32| m & x != 0;
+    if has(mods, 1 << 8) && has(mods, (1 << 6) | (1 << 9)) {
+        mods &= !(1 << 8);
+    }
+    if mods & (1 << 9) != 0 {
+        mods |= 1 << 6;
+    }
+    if has(mods, 1 << 1) && has(mods, 1 << 4) {
+        mods &= !(1 << 1);
+    }
+    if has(mods, 1 << 0) && has(mods, (1 << 5) | (1 << 14)) {
+        mods &= !(1 << 0);
+    }
+    if mods & (1 << 14) != 0 {
+        mods |= 1 << 5;
+    }
+    if has(mods, 1 << 20) && has(mods, 1 << 3) {
+        mods &= !(1 << 20);
+    }
+    if has(mods, 1 << 21) && has(mods, 1 << 30) {
+        mods &= !(1 << 21);
+    }
+    let keys = [26u32, 28, 27, 15, 16, 17, 18, 19, 24];
+    if let Some(first) = keys.iter().find(|b| mods & (1 << **b) != 0) {
+        for b in keys {
+            if b != *first {
+                mods &= !(1 << b);
+            }
+        }
+    }
+    mods
+}
+
 pub fn prepare(
     source: &Source,
     settings: &JobSettings,
@@ -185,7 +220,29 @@ pub fn prepare(
                 false,
             )
         }
-        None => (replay::MOD_AUTO, game::autoplay_events(&map), true),
+        None => {
+            let mods = replay::MOD_AUTO | sanitize_mods(settings.auto_mods);
+            if mods & replay::MOD_MIRROR != 0 {
+                for n in &mut map.notes {
+                    n.column = map.keys - 1 - n.column;
+                }
+            }
+            if mods & (1 << 21) != 0 && map.keys > 1 {
+                let mut order: Vec<usize> = (0..map.keys).collect();
+                let mut seed = map.notes.len() as u64 ^ 0x9E37_79B9_7F4A_7C15 ^ (map.title.len() as u64).wrapping_mul(0x100_0000_01B3);
+                for i in (1..order.len()).rev() {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    order.swap(i, (seed % (i as u64 + 1)) as usize);
+                }
+                for n in &mut map.notes {
+                    n.column = order[n.column];
+                }
+                map.notes.sort_by_key(|n| (n.time, n.column));
+            }
+            (mods, game::autoplay_events(&map), true)
+        }
     };
     let sim = game::simulate(&map, &events, mods);
     let default_dir = crate::default_skin::path();

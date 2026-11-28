@@ -136,9 +136,19 @@
     "map_hs_vol": "Map hitsounds",
     "skin_hs_vol": "Skin sounds",
     "smooth_8": "8 frames (8x export time)",
-    "bpm_scroll": "Scroll follows BPM",
-    "bpm_scroll_tip": "On: the scroll speed follows BPM changes like osu!, so maps normalized with SV keep a constant speed. Off: only SV changes the speed.",
-    "music_vol": "Song"
+    "music_vol": "Song volume",
+    "update_title": "Update available",
+    "update_text": "A new version of Mania Renderer is available: v{0} (you have v{1}). Do you want to update now? Your settings are kept.",
+    "update_now": "Update",
+    "update_open": "Open download page",
+    "update_later": "Not now",
+    "update_skip": "Skip this version",
+    "update_downloading": "Downloading the update... {0}%",
+    "update_failed": "Could not update: {0}",
+    "preview_vol": "Volume",
+    "mods_btn": "Mods",
+    "mods_title": "Mods for Auto mode",
+    "mods_clear": "Clear"
   },
   "es": {
     "language": "Idioma",
@@ -277,8 +287,18 @@
     "map_hs_vol": "Hitsounds mapa",
     "skin_hs_vol": "Sonido skin",
     "smooth_8": "8 cuadros (tarda 8 veces más)",
-    "bpm_scroll": "Scroll sigue el BPM",
-    "bpm_scroll_tip": "Activado: la velocidad sigue los cambios de BPM como osu!, así los mapas normalizados con SV mantienen una velocidad constante. Desactivado: solo el SV cambia la velocidad.",
-    "music_vol": "Canción"
+    "music_vol": "Volumen canción",
+    "update_title": "Actualización disponible",
+    "update_text": "Hay una versión nueva de Mania Renderer: v{0} (tienes la v{1}). ¿Quieres actualizar ahora? Tu configuración se conserva.",
+    "update_now": "Actualizar",
+    "update_open": "Abrir página de descarga",
+    "update_later": "Ahora no",
+    "update_skip": "Omitir esta versión",
+    "update_downloading": "Descargando la actualización... {0}%",
+    "update_failed": "No se pudo actualizar: {0}",
+    "preview_vol": "Volumen",
+    "mods_btn": "Mods",
+    "mods_title": "Mods para el modo Auto",
+    "mods_clear": "Quitar todos"
   }
 }

@@ -113,7 +113,7 @@ impl Scene {
         let skin = skin::build(skin_files, map.keys, opts.width, opts.height);
         let mod_icons = skin::mod_icons(
             skin_files,
-            if autoplay { 0 } else { mods },
+            mods,
             autoplay,
             opts.height,
         );
@@ -400,6 +400,9 @@ impl Scene {
             }
             f
         };
+        if self.mods & (1 << 22) != 0 {
+            return f;
+        }
         let sk = &self.skin;
         let s = sk.scale;
         let h = self.opts.height as f32;
@@ -484,6 +487,7 @@ impl Scene {
             }
             self.draw_note(&mut f, i, t, &y_of);
         }
+        self.draw_mod_covers(&mut f, t);
 
         self.draw_lighting(&mut f, t);
         if !sk.keys_under_notes {
@@ -613,6 +617,57 @@ impl Scene {
             fill_rect(&mut f, 0.0, 0.0, w, h, [0, 0, 0, 255], 1.0 - fade);
         }
         f
+    }
+
+    fn draw_mod_covers(&self, f: &mut Pixmap, t: f64) {
+        let hidden = self.mods & (1 << 3) != 0;
+        let fade_in = self.mods & (1 << 20) != 0;
+        let flashlight = self.mods & (1 << 10) != 0;
+        if !(hidden || fade_in || flashlight) {
+            return;
+        }
+        let sk = &self.skin;
+        let combo = self.sim.snapshot_at(t).combo as f32;
+        let field = sk.hit_y;
+        let (x0, w) = (sk.stage_x0, sk.stage_x1 - sk.stage_x0);
+        let edge = field * 0.08;
+        let cover = |f: &mut Pixmap, y0: f32, y1: f32, a0: f32, a1: f32| {
+            if y1 <= y0 {
+                return;
+            }
+            let shader = tiny_skia::LinearGradient::new(
+                tiny_skia::Point::from_xy(0.0, y0),
+                tiny_skia::Point::from_xy(0.0, y1),
+                vec![
+                    tiny_skia::GradientStop::new(0.0, tiny_skia::Color::from_rgba(0.0, 0.0, 0.0, a0).unwrap()),
+                    tiny_skia::GradientStop::new(1.0, tiny_skia::Color::from_rgba(0.0, 0.0, 0.0, a1).unwrap()),
+                ],
+                tiny_skia::SpreadMode::Pad,
+                Transform::identity(),
+            );
+            if let (Some(shader), Some(rect)) = (shader, tiny_skia::Rect::from_ltrb(x0, y0, x0 + w, y1)) {
+                let paint = tiny_skia::Paint { shader, ..Default::default() };
+                f.fill_rect(rect, &paint, Transform::identity(), None);
+            }
+        };
+        let coverage = (0.16 + combo * 0.0004).min(0.40);
+        if hidden {
+            let top = field * (1.0 - coverage);
+            cover(f, top - edge, top, 0.0, 1.0);
+            cover(f, top, field, 1.0, 1.0);
+        }
+        if fade_in {
+            let bottom = field * coverage.max(0.0);
+            let bottom = field - bottom;
+            cover(f, 0.0, bottom, 1.0, 1.0);
+            cover(f, bottom, bottom + edge, 1.0, 0.0);
+        }
+        if flashlight {
+            let band = field * if combo < 100.0 { 0.55 } else if combo < 200.0 { 0.50 } else { 0.45 };
+            let top = field - band;
+            cover(f, 0.0, top, 1.0, 1.0);
+            cover(f, top, top + edge, 1.0, 0.0);
+        }
     }
 
     fn draw_keys(&self, f: &mut Pixmap, t: f64) {

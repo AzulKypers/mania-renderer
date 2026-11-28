@@ -47,10 +47,14 @@ pub struct Settings {
     pub map_hs_volume: u32,
     #[serde(rename = "skinHitsoundVolume")]
     pub skin_hs_volume: u32,
-    #[serde(rename = "bpmScroll")]
-    pub bpm_scroll: bool,
     #[serde(rename = "musicVolume")]
     pub music_volume: u32,
+    #[serde(rename = "skipUpdate")]
+    pub skip_update: String,
+    #[serde(rename = "previewVolume")]
+    pub preview_volume: u32,
+    #[serde(rename = "autoMods")]
+    pub auto_mods: u32,
 }
 
 impl Default for Settings {
@@ -88,8 +92,10 @@ impl Default for Settings {
             show_score: true,
             map_hs_volume: 100,
             skin_hs_volume: 100,
-            bpm_scroll: true,
             music_volume: 100,
+            skip_update: String::new(),
+            preview_volume: 80,
+            auto_mods: 0,
         }
     }
 }

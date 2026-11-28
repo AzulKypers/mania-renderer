@@ -1206,6 +1206,31 @@ fn draw_number(
     }
 }
 
+pub fn scroll_report(map: &Beatmap) -> (f64, f64, bool) {
+    let segs = build_segments(map, 1.0, 1.0, true);
+    let mut lo = f64::MAX;
+    let mut hi = f64::MIN;
+    let mut ok = true;
+    for w in segs.windows(2) {
+        if !(w[1].dist >= w[0].dist) || !w[1].dist.is_finite() {
+            ok = false;
+        }
+    }
+    let first = map.first_time() as f64;
+    let last = map.last_time() as f64;
+    for s in &segs {
+        if !s.mult.is_finite() || s.mult <= 0.0 {
+            ok = false;
+        }
+        if s.time >= first - 1.0 && s.time <= last {
+            lo = lo.min(s.mult);
+            hi = hi.max(s.mult);
+        }
+    }
+    let base = UNITS_PER_MS;
+    (lo / base, hi / base, ok)
+}
+
 fn build_segments(map: &Beatmap, scroll: f64, rate: f64, bpm_scale: bool) -> Vec<Segment> {
     let base = UNITS_PER_MS * scroll / rate;
     let dominant = map.dominant_beat_length();
@@ -1213,14 +1238,14 @@ fn build_segments(map: &Beatmap, scroll: f64, rate: f64, bpm_scale: bool) -> Vec
         .timing
         .iter()
         .find(|p| p.uninherited)
-        .map(|p| p.beat_length.max(1.0))
+        .map(|p| Beatmap::clamp_beat_length(p.beat_length))
         .unwrap_or(dominant);
     let mut segments: Vec<Segment> = Vec::new();
     for p in &map.timing {
         let sv = if p.uninherited {
-            red = p.beat_length.max(1.0);
+            red = Beatmap::clamp_beat_length(p.beat_length);
             1.0
-        } else if p.beat_length < 0.0 {
+        } else if p.beat_length < 0.0 && p.beat_length.is_finite() {
             (-100.0 / p.beat_length).clamp(0.01, 10.0)
         } else {
             1.0

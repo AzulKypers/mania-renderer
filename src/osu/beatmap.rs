@@ -261,25 +261,35 @@ impl Beatmap {
             .max(1.0)
     }
 
+    pub fn clamp_beat_length(beat_length: f64) -> f64 {
+        if beat_length.is_finite() {
+            beat_length.clamp(6.0, 60000.0)
+        } else {
+            500.0
+        }
+    }
+
     pub fn dominant_beat_length(&self) -> f64 {
+        let end = self.last_time() as f64;
         let reds: Vec<&TimingPoint> = self
             .timing
             .iter()
-            .filter(|p| p.uninherited && p.beat_length > 0.0)
+            .filter(|p| p.uninherited && p.time <= end)
             .collect();
         if reds.is_empty() {
-            return 500.0;
+            return self
+                .timing
+                .iter()
+                .find(|p| p.uninherited)
+                .map(|p| Self::clamp_beat_length(p.beat_length))
+                .unwrap_or(500.0);
         }
-        let end = self.last_time() as f64;
         let mut totals: Vec<(f64, f64)> = Vec::new();
         for (i, point) in reds.iter().enumerate() {
-            let start = if i == 0 { f64::MIN } else { point.time };
-            let stop = reds
-                .get(i + 1)
-                .map(|n| n.time)
-                .unwrap_or(end.max(point.time));
-            let duration = (stop - start.max(self.first_time() as f64).min(stop)).max(0.0);
-            let key = (point.beat_length * 1000.0).round() / 1000.0;
+            let start = if i == 0 { 0.0 } else { point.time };
+            let stop = reds.get(i + 1).map(|n| n.time).unwrap_or(end);
+            let duration = (stop - start).max(0.0);
+            let key = (Self::clamp_beat_length(point.beat_length) * 1000.0).round() / 1000.0;
             match totals.iter_mut().find(|(b, _)| (*b - key).abs() < 1e-6) {
                 Some(entry) => entry.1 += duration,
                 None => totals.push((key, duration)),

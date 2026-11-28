@@ -233,6 +233,18 @@ fn main() {
             let scene = job::prepare(&source_of(&args[2]), &settings, &|_| {}).expect("prepare");
             video::build_audio(&scene, 0, settings.skin.as_deref(), Path::new(&args[3])).expect("audio");
         }
+        Some("scrollcheck") if args.len() >= 3 => {
+            let list = std::fs::read_to_string(&args[2]).unwrap_or_default();
+            for path in list.lines().filter(|l| !l.trim().is_empty()) {
+                match osu::beatmap::parse_file(Path::new(path.trim())) {
+                    Ok(map) => {
+                        let (lo, hi, ok) = render::scroll_report(&map);
+                        println!("{}	{:.3}	{:.3}	{:.2}	{}", if ok { "ok" } else { "MAL" }, lo, hi, 60000.0 / map.dominant_beat_length(), path.trim());
+                    }
+                    Err(e) => println!("ERR	0	0	0	{} {e}", path.trim()),
+                }
+            }
+        }
         Some("findscore") if args.len() >= 5 => {
             let settings = test_settings(&args[4..]);
             let scene = job::prepare(&source_of(&args[2]), &settings, &|_| {}).expect("prepare");

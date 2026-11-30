@@ -296,6 +296,31 @@ impl Scene {
         self.start + frame * (1000.0 / self.opts.fps as f64) * self.rate
     }
 
+    pub fn mods_value(&self) -> u32 {
+        self.mods
+    }
+
+    pub fn play_end_time(&self) -> Option<f64> {
+        self.play_end
+    }
+
+    pub fn grade_of(&self, snap: &crate::game::Snapshot) -> String {
+        results::grade(snap, self.mods).to_string()
+    }
+
+    pub fn star_at(&self, t: f64) -> f64 {
+        let i = self.pp_curve.partition_point(|c| c.0 <= t);
+        if i == 0 {
+            self.pp_curve.first().map(|c| c.1).unwrap_or(0.0)
+        } else {
+            self.pp_curve[i - 1].1
+        }
+    }
+
+    pub fn pp_value(&self, t: f64, snap: &crate::game::Snapshot) -> f64 {
+        self.pp_at(t, snap)
+    }
+
     pub fn output_seconds(&self) -> f64 {
         self.total_frames as f64 / self.opts.fps as f64
     }
@@ -1206,6 +1231,21 @@ fn draw_number(
     align: Align,
     fallback_size: f32,
 ) {
+    draw_number_spaced(f, text, digits, value, x, y, scale, align, fallback_size, None);
+}
+
+fn draw_number_spaced(
+    f: &mut Pixmap,
+    text: &TextRenderer,
+    digits: Option<&Digits>,
+    value: &str,
+    x: f32,
+    y: f32,
+    scale: f32,
+    align: Align,
+    fallback_size: f32,
+    overlap: Option<f32>,
+) {
     let Some(d) = digits else {
         text.draw(
             f,
@@ -1219,6 +1259,7 @@ fn draw_number(
         );
         return;
     };
+    let overlap = overlap.unwrap_or(d.overlap);
     let glyph = |c: char| -> Option<&Pixmap> {
         match c {
             '0'..='9' => d.glyphs.get(c as usize - '0' as usize),
@@ -1232,9 +1273,9 @@ fn draw_number(
     let width: f32 = value
         .chars()
         .filter_map(glyph)
-        .map(|g| g.width() as f32 * scale - d.overlap * scale)
+        .map(|g| g.width() as f32 * scale - overlap * scale)
         .sum::<f32>()
-        + d.overlap * scale;
+        + overlap * scale;
     let mut pen = match align {
         Align::Left => x,
         Align::Center => x - width / 2.0,
@@ -1256,7 +1297,7 @@ fn draw_number(
                 Transform::from_row(scale, 0.0, 0.0, scale, pen, y + (base_h - gh)),
                 None,
             );
-            pen += g.width() as f32 * scale - d.overlap * scale;
+            pen += g.width() as f32 * scale - overlap * scale;
         }
     }
 }

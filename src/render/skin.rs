@@ -19,6 +19,10 @@ pub struct Ranking {
     pub maxcombo: Option<Pixmap>,
     pub accuracy: Option<Pixmap>,
     pub grades: Vec<(&'static str, Pixmap)>,
+    pub hits: Vec<Option<Pixmap>>,
+    pub graph: Option<Pixmap>,
+    pub replay: Option<Pixmap>,
+    pub back: Option<Pixmap>,
 }
 
 pub struct ColumnSprites {
@@ -415,6 +419,28 @@ pub fn build(files: &SkinFiles, keys: usize, width: u32, height: u32) -> SkinSet
             });
             found.and_then(|(p, d)| scaled(&p, p.width() as f32 / d * u, p.height() as f32 / d * u))
         };
+        let own = |loader: &mut Loader, name: &str, fallback: bool| {
+            let found = loader
+                .get(name)
+                .or_else(|| loader.get(&format!("{name}-0")))
+                .or_else(|| {
+                    if !fallback {
+                        return None;
+                    }
+                    default_files
+                        .image(name)
+                        .or_else(|| default_files.image(&format!("{name}-0")))
+                        .and_then(|(path, d)| load_pixmap(&path).map(|p| (p, d)))
+                });
+            found.and_then(|(p, d)| scaled(&p, p.width() as f32 / d * u, p.height() as f32 / d * u))
+        };
+        let hits = ["mania-hit300g", "mania-hit300", "mania-hit200", "mania-hit100", "mania-hit50", "mania-hit0"]
+            .iter()
+            .map(|n| own(&mut loader, n, true))
+            .collect();
+        let graph = own(&mut loader, "ranking-graph", true);
+        let replay = own(&mut loader, "pause-replay", false);
+        let back = own(&mut loader, "menu-back", false);
         let grades = ["X", "XH", "S", "SH", "A", "B", "C", "D"]
             .iter()
             .filter_map(|g| nat(&mut loader, &format!("ranking-{g}")).map(|p| (*g, p)))
@@ -425,6 +451,10 @@ pub fn build(files: &SkinFiles, keys: usize, width: u32, height: u32) -> SkinSet
             maxcombo: nat(&mut loader, "ranking-maxcombo"),
             accuracy: nat(&mut loader, "ranking-accuracy"),
             grades,
+            hits,
+            graph,
+            replay,
+            back,
         }
     };
     let bar_scale = |p: &Pixmap, d: f32| -> Option<Pixmap> {

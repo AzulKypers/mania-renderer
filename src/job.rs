@@ -163,6 +163,12 @@ pub fn sanitize_mods(mut mods: u32) -> u32 {
     if has(mods, 1 << 20) && has(mods, 1 << 3) {
         mods &= !(1 << 20);
     }
+    if has(mods, 1 << 10) && has(mods, (1 << 3) | (1 << 20)) {
+        mods &= !((1 << 3) | (1 << 20));
+    }
+    if has(mods, 1 << 22) {
+        mods &= !((1 << 0) | (1 << 5) | (1 << 14));
+    }
     if has(mods, 1 << 21) && has(mods, 1 << 30) {
         mods &= !(1 << 21);
     }
@@ -244,7 +250,18 @@ pub fn prepare(
             (mods, game::autoplay_events(&map), true)
         }
     };
-    let sim = game::simulate(&map, &events, mods);
+    let mut sim = game::simulate(&map, &events, mods);
+    if mods & crate::osu::replay::MOD_SCORE_V2 != 0 {
+        if let Some(r) = &rep {
+            let ours = sim.final_snapshot().score;
+            if ours > 0.0 && r.score > 0 {
+                let k = r.score as f64 / ours;
+                for s in &mut sim.snapshots {
+                    s.score *= k;
+                }
+            }
+        }
+    }
     let default_dir = crate::default_skin::path();
     let files = SkinFiles::scan(Some(settings.skin.as_deref().unwrap_or(&default_dir)))
         .with_hd(settings.skin_hd);
@@ -287,4 +304,42 @@ pub fn prepare(
         stars: scene.stars,
     });
     Ok(scene)
+}
+
+pub fn system_decimal_comma() -> bool {
+    static COMMA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *COMMA.get_or_init(|| {
+        if let Ok(v) = std::env::var("MR_DECIMAL") {
+            return v.starts_with(',');
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let out = std::process::Command::new("reg")
+                .args(["query", r"HKCU\Control Panel\International", "/v", "sDecimal"])
+                .creation_flags(0x0800_0000)
+                .output();
+            if let Ok(out) = out {
+                let text = String::from_utf8_lossy(&out.stdout);
+                if let Some(line) = text.lines().find(|l| l.contains("sDecimal")) {
+                    return line.trim_end().ends_with(',');
+                }
+            }
+            false
+        }
+        #[cfg(not(windows))]
+        {
+            let lang = ["LC_ALL", "LC_NUMERIC", "LANG"]
+                .iter()
+                .filter_map(|k| std::env::var(k).ok())
+                .find(|v| !v.is_empty())
+                .unwrap_or_default()
+                .to_lowercase();
+            let comma = [
+                "es", "fr", "de", "it", "pt", "ru", "pl", "nl", "tr", "id", "vi", "uk", "cs", "sv", "fi", "da",
+                "nb", "ro", "hu", "el",
+            ];
+            comma.iter().any(|c| lang.starts_with(c)) && !lang.starts_with("es_mx")
+        }
+    })
 }

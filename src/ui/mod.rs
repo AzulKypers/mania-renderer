@@ -576,7 +576,7 @@ impl App {
                     .unwrap_or(0.8)
             },
             bpm_scale: true,
-            decimal_comma: false,
+            decimal_comma: crate::job::system_decimal_comma(),
             storyboard: self.s.story,
             video: self.s.bg_video,
             hud: HudOptions {
@@ -3081,7 +3081,7 @@ const MOD_ROWS: [([&str; 2], &[ModDef]); 5] = [
         md((1 << 9) | (1 << 6), "NC", "Nightcore", "Nightcore", 3),
         md(1 << 20, "FI", "Fade In", "Fade In", 4),
         md(1 << 3, "HD", "Hidden", "Hidden", 4),
-        md(1 << 10, "FL", "Flashlight", "Flashlight", 0),
+        md(1 << 10, "FL", "Flashlight", "Flashlight", 4),
     ]),
     (["Conversion", "Conversión"], &[
         md(1 << 21, "RD", "Random", "Random", 5),
@@ -3119,7 +3119,14 @@ fn toggle_mod(mods: u32, m: &ModDef) -> u32 {
             }
         }
     }
-    out | m.bits
+    out |= m.bits;
+    let fail = (1 << 0) | (1 << 5) | (1 << 14);
+    if m.bits & (1 << 22) != 0 {
+        out &= !fail;
+    } else if m.bits & fail != 0 {
+        out &= !(1 << 22);
+    }
+    out
 }
 
 fn mods_short(mods: u32) -> String {

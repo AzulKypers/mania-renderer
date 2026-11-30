@@ -49,7 +49,7 @@ fn test_settings(args: &[String]) -> job::JobSettings {
             .and_then(|v| v.parse().ok())
             .unwrap_or(config.dim_level.map(|d| d as f32 / 100.0).unwrap_or(0.8)),
         bpm_scale: std::env::var("NOBPM").is_err(),
-        decimal_comma: false,
+        decimal_comma: job::system_decimal_comma(),
         storyboard: std::env::var("NOSB").is_err(),
         video: std::env::var("NOVIDEO").is_err(),
         overlays: {

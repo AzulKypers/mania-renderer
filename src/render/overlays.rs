@@ -226,7 +226,7 @@ impl Scene {
         p.text(tx, &format!("{now} Nps"), 0.0, 0.0, 360.0, 44.0, 32.0, WHITE, Align::Right, true);
     }
 
-    pub(super) fn pp_at(&self, t: f64, snap: &Snapshot) -> f64 {
+    pub fn pp_at(&self, t: f64, snap: &Snapshot) -> f64 {
         let i = self.pp_curve.partition_point(|c| c.0 <= t);
         let stars = if i == 0 {
             self.pp_curve.first().map(|c| c.1).unwrap_or(0.0)

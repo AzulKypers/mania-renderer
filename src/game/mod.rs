@@ -2,7 +2,7 @@ pub mod pp;
 pub mod stars;
 
 use crate::osu::beatmap::Beatmap;
-use crate::osu::replay::{KeyEvent, MOD_EASY, MOD_HALF_TIME, MOD_HARD_ROCK};
+use crate::osu::replay::{KeyEvent, MOD_EASY, MOD_HALF_TIME, MOD_HARD_ROCK, MOD_SCORE_V2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Judgement {
@@ -47,6 +47,7 @@ pub struct Windows {
     pub ok: f64,
     pub meh: f64,
     pub miss: f64,
+    pub v2: bool,
 }
 
 impl Windows {
@@ -59,7 +60,11 @@ impl Windows {
             ok: 127.0 - 3.0 * od,
             meh: 151.0 - 3.0 * od,
             miss: 188.0 - 3.0 * od,
+            v2: mods & MOD_SCORE_V2 != 0,
         };
+        if w.v2 {
+            w.max = if od <= 5.0 { 22.4 - 0.6 * od } else { 24.9 - 1.1 * od };
+        }
         let factor = if mods & MOD_HARD_ROCK != 0 {
             1.0 / 1.4
         } else if mods & MOD_EASY != 0 {
@@ -97,6 +102,14 @@ impl Windows {
         }
     }
 
+    fn judge_tail(&self, tail: f64) -> Judgement {
+        let a = tail.abs() / 1.5;
+        if tail > 0.0 && a > self.ok {
+            return Judgement::Miss;
+        }
+        self.judge(tail / 1.5)
+    }
+
     fn judge_hold(&self, head: f64, tail: f64) -> Judgement {
         let (h, t) = (head.abs(), tail.abs());
         if h <= self.max * 1.2 && h + t <= self.max * 2.4 {
@@ -120,6 +133,7 @@ pub struct JudgeEvent {
     pub kind: Judgement,
     pub offset: Option<f64>,
     pub note: usize,
+    pub tail: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -155,6 +169,7 @@ pub struct Simulation {
 
 pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
     let w = Windows::new(map.od, mods);
+    let v2 = w.v2;
     let mut states = vec![NoteState::default(); map.notes.len()];
     let mut judgements: Vec<JudgeEvent> = Vec::new();
     let mut per_column: Vec<Vec<usize>> = vec![Vec::new(); map.keys];
@@ -184,16 +199,18 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
             loop {
                 if let Some((ni, head)) = holding {
                     let end = map.notes[ni].end() as f64;
-                    if t > end + w.meh {
-                        let kind = w.judge_hold(head, w.meh);
-                        states[ni].done = Some(end + w.meh);
-                        states[ni].released = Some(end + w.meh);
+                    let limit = if v2 { w.ok * 1.5 } else { w.meh };
+                    if t > end + limit {
+                        let kind = if v2 { Judgement::Miss } else { w.judge_hold(head, w.meh) };
+                        states[ni].done = Some(end + limit);
+                        states[ni].released = Some(end + limit);
                         judgements.push(JudgeEvent {
-                            time: end + w.meh,
+                            time: end + limit,
                             column,
                             kind,
-                            offset: Some(head),
+                            offset: if v2 { None } else { Some(head) },
                             note: ni,
+                            tail: true,
                         });
                         holding = None;
                         next += 1;
@@ -213,7 +230,11 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
                             kind: Judgement::Miss,
                             offset: None,
                             note: ni,
+                            tail: false,
                         });
+                        if v2 && map.notes[ni].is_long() {
+                            judgements.push(JudgeEvent { time: late, column, kind: Judgement::Miss, offset: None, note: ni, tail: true });
+                        }
                         next += 1;
                         continue;
                     }
@@ -245,12 +266,19 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
                             kind: Judgement::Miss,
                             offset: None,
                             note: ni,
+                            tail: false,
                         });
+                        if v2 && map.notes[ni].is_long() {
+                            judgements.push(JudgeEvent { time: t, column, kind: Judgement::Miss, offset: None, note: ni, tail: true });
+                        }
                         next += 1;
                         let note = &map.notes[nj];
                         let offset = next_offset;
                         states[nj].head_hit = Some(t);
                         if note.is_long() {
+                            if v2 {
+                                judgements.push(JudgeEvent { time: t, column, kind: w.judge(offset), offset: Some(offset), note: nj, tail: false });
+                            }
                             holding = Some((nj, offset));
                         } else {
                             states[nj].done = Some(t);
@@ -260,6 +288,7 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
                                 kind: w.judge(offset),
                                 offset: Some(offset),
                                 note: nj,
+                                tail: false,
                             });
                             next += 1;
                         }
@@ -275,12 +304,19 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
                         kind: Judgement::Miss,
                         offset: None,
                         note: ni,
+                        tail: false,
                     });
+                    if v2 && map.notes[ni].is_long() {
+                        judgements.push(JudgeEvent { time: t, column, kind: Judgement::Miss, offset: None, note: ni, tail: true });
+                    }
                     next += 1;
                     continue;
                 }
                 states[ni].head_hit = Some(t);
                 if note.is_long() {
+                    if v2 {
+                        judgements.push(JudgeEvent { time: t, column, kind: w.judge(offset), offset: Some(offset), note: ni, tail: false });
+                    }
                     holding = Some((ni, offset));
                 } else {
                     states[ni].done = Some(t);
@@ -290,13 +326,21 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
                         kind: w.judge(offset),
                         offset: Some(offset),
                         note: ni,
+                        tail: false,
                     });
                     next += 1;
                 }
             } else if let Some((ni, head)) = holding {
                 let end = map.notes[ni].end() as f64;
                 let tail = t - end;
-                let kind = if tail < -w.meh {
+                let kind = if v2 {
+                    if tail < -w.meh * 1.5 {
+                        states[ni].broken = true;
+                        Judgement::Meh
+                    } else {
+                        w.judge_tail(tail)
+                    }
+                } else if tail < -w.meh {
                     states[ni].broken = true;
                     Judgement::Meh
                 } else {
@@ -308,8 +352,9 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
                     time: t,
                     column,
                     kind,
-                    offset: Some(head),
+                    offset: if v2 { Some(tail / 1.5) } else { Some(head) },
                     note: ni,
+                    tail: true,
                 });
                 holding = None;
                 next += 1;
@@ -321,6 +366,9 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
     let mut ticks = Vec::new();
     for (i, note) in map.notes.iter().enumerate() {
         let Some(end) = note.end_time else { continue };
+        if v2 {
+            continue;
+        }
         let st = &states[i];
         let Some(head) = st.head_hit else { continue };
         let stop = st.released.unwrap_or(end as f64).min(end as f64);
@@ -333,7 +381,12 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
     }
     ticks.sort_by(|a, b| a.partial_cmp(b).unwrap());
 
-    let total = map.notes.len().max(1) as f64;
+    let total = if v2 {
+        (map.notes.len() + map.notes.iter().filter(|n| n.is_long()).count()).max(1) as f64
+    } else {
+        map.notes.len().max(1) as f64
+    };
+    let top = if v2 { 305.0 } else { 300.0 };
     let mut multiplier = 1.0;
     for m in [MOD_EASY, MOD_HALF_TIME, 1] {
         if mods & m != 0 {
@@ -368,9 +421,15 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
             s.time = j.time;
             let k = j.kind;
             bonus = (bonus + k.bonus_change()).clamp(0.0, 100.0);
-            base += unit * k.hit_value() / 320.0;
-            extra += unit * k.bonus_value() * bonus.sqrt() / 320.0;
-            s.score = base + extra;
+            if v2 {
+                let v = if k == Judgement::Max { 305.0 } else { k.acc_value() };
+                base += 2.0 * unit * v / 305.0;
+                s.score = base;
+            } else {
+                base += unit * k.hit_value() / 320.0;
+                extra += unit * k.bonus_value() * bonus.sqrt() / 320.0;
+                s.score = base + extra;
+            }
             s.counts[k.index()] += 1;
             let delta = match k {
                 Judgement::Max => 0.006,
@@ -381,10 +440,10 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
                 Judgement::Miss => -0.04 - drain * 0.008,
             };
             s.hp = (s.hp + delta).clamp(0.0, 1.0);
-            acc_sum += k.acc_value();
+            acc_sum += if v2 && k == Judgement::Max { 305.0 } else { k.acc_value() };
             let judged: u32 = s.counts.iter().sum();
-            s.accuracy = acc_sum / (300.0 * judged as f64) * 100.0;
-            let broken = states[j.note].broken;
+            s.accuracy = acc_sum / (top * judged as f64) * 100.0;
+            let broken = states[j.note].broken && (j.tail || !v2);
             if k == Judgement::Miss || broken {
                 s.combo = 0;
             } else {

@@ -1,6 +1,6 @@
 use super::shapes::{fill_rect, fill_round};
 use super::text::Align;
-use super::{blit, draw_number, Scene};
+use super::{blit, draw_number, draw_number_spaced, Scene};
 use crate::game::Snapshot;
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 
@@ -8,7 +8,7 @@ pub const RESULTS_MS: f64 = 8000.0;
 const FADE_MS: f64 = 600.0;
 const HEAD: [(f32, f32); 3] = [(4.3, 29.0), (32.5, 23.5), (57.0, 21.3)];
 const PANEL_Y: f32 = 103.0;
-const SCORE_X: f32 = 252.0;
+const SCORE_X: f32 = 351.4;
 const COUNT_SCALE: f32 = 1.125;
 const SCORE_SCALE: f32 = 1.42;
 const GRADE_SCALE: f32 = 0.985;
@@ -36,6 +36,53 @@ pub fn grade(snap: &Snapshot, mods: u32) -> &'static str {
         ("X", true) => "XH",
         ("S", true) => "SH",
         _ => g,
+    }
+}
+
+fn draw_hp_graph(f: &mut Pixmap, scene: &Scene, u: f32, play_end: f64) {
+    let snaps = &scene.sim.snapshots;
+    if snaps.len() < 2 {
+        return;
+    }
+    let start = scene.map.notes.first().map(|n| n.time as f64).unwrap_or(0.0);
+    let end = play_end.max(start + 1.0);
+    let (x0, x1) = (260.0 * u, 560.0 * u);
+    let (y0, y1) = (614.5 * u, 746.0 * u);
+    let steps = 300usize;
+    let mut pts: Vec<(f32, f32, bool)> = Vec::with_capacity(steps + 1);
+    for i in 0..=steps {
+        let t = start + (end - start) * i as f64 / steps as f64;
+        let hp = scene.sim.snapshot_at(t).hp.clamp(0.0, 1.0) as f32;
+        pts.push((x0 + (x1 - x0) * i as f32 / steps as f32, y0 + (y1 - y0) * (1.0 - hp), hp >= 0.5));
+    }
+    let mut stroke = tiny_skia::Stroke::default();
+    stroke.width = 2.8 * u;
+    stroke.line_cap = tiny_skia::LineCap::Round;
+    stroke.line_join = tiny_skia::LineJoin::Round;
+    for good in [true, false] {
+        let mut pb = tiny_skia::PathBuilder::new();
+        let mut open = false;
+        for w in pts.windows(2) {
+            if w[0].2 == good || w[1].2 == good {
+                if !open {
+                    pb.move_to(w[0].0, w[0].1);
+                    open = true;
+                }
+                pb.line_to(w[1].0, w[1].1);
+            } else {
+                open = false;
+            }
+        }
+        if let Some(path) = pb.finish() {
+            let mut paint = tiny_skia::Paint::default();
+            paint.anti_alias = true;
+            if good {
+                paint.set_color_rgba8(160, 205, 50, 255);
+            } else {
+                paint.set_color_rgba8(225, 40, 40, 255);
+            }
+            f.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+        }
     }
 }
 
@@ -79,8 +126,9 @@ impl Scene {
             snap.score = r.score as f64;
             snap.max_combo = r.max_combo;
             let total: u32 = r.counts.iter().sum();
-            let points = 300 * (r.counts[0] + r.counts[1]) + 200 * r.counts[2] + 100 * r.counts[3] + 50 * r.counts[4];
-            snap.accuracy = if total > 0 { points as f64 / (300.0 * total as f64) * 100.0 } else { 100.0 };
+            let top = if self.mods & crate::osu::replay::MOD_SCORE_V2 != 0 { 305 } else { 300 };
+            let points = top * r.counts[0] + 300 * r.counts[1] + 200 * r.counts[2] + 100 * r.counts[3] + 50 * r.counts[4];
+            snap.accuracy = if total > 0 { points as f64 / (top as f64 * total as f64) * 100.0 } else { 100.0 };
         }
         let rk = &self.skin.ranking;
         let tx = &self.text;
@@ -145,7 +193,7 @@ impl Scene {
             .map(|d| d.glyphs[0].height() as f32)
             .unwrap_or(26.0 * u)
             * SCORE_SCALE;
-        draw_number(
+        draw_number_spaced(
             &mut screen,
             tx,
             digits,
@@ -153,14 +201,18 @@ impl Scene {
             SCORE_X * u,
             (PANEL_Y + 47.4) * u - score_h / 2.0,
             SCORE_SCALE,
-            Align::Left,
+            Align::Center,
             26.0 * u,
+            Some(0.0),
         );
         let rows = [(1usize, 0usize), (2, 3), (4, 5)];
         for (r, (a, b)) in rows.iter().enumerate() {
             let cy = (PANEL_Y + 152.4 + 96.0 * r as f32) * u;
             for (k, (x, nx)) in [(*a, COLS[0]), (*b, COLS[1])] {
-                if let Some(img) = self.skin.judgements.get(k).and_then(|v| v.first()) {
+                if let Some(img) = rk.hits.get(k).and_then(|h| h.as_ref()) {
+                    let (iw, ih) = (img.width() as f32 * 0.5, img.height() as f32 * 0.5);
+                    draw_scaled(&mut screen, img, x * u - iw / 2.0, cy - ih / 2.0, 0.5, 1.0);
+                } else if let Some(img) = self.skin.judgements.get(k).and_then(|v| v.first()) {
                     let fit = (200.0 * u / img.width() as f32).min(0.50);
                     let (iw, ih) = (img.width() as f32 * fit, img.height() as f32 * fit);
                     draw_scaled(&mut screen, img, x * u - iw / 2.0, cy - ih / 2.0, fit, 1.0);
@@ -234,7 +286,10 @@ impl Scene {
             Align::Left,
             24.0 * u,
         );
-        let acc = format!("{:.2}%", snap.accuracy);
+        let mut acc = format!("{:.2}%", snap.accuracy);
+        if self.opts.decimal_comma {
+            acc = acc.replace('.', ",");
+        }
         draw_number(
             &mut screen,
             tx,
@@ -247,6 +302,22 @@ impl Scene {
             24.0 * u,
         );
 
+        if let Some(graph) = &rk.graph {
+            blit(&mut screen, graph, 256.0 * u, 608.0 * u, 1.0);
+        }
+        draw_hp_graph(&mut screen, self, u, play_end);
+        if let Some(back) = &rk.back {
+            blit(&mut screen, back, 0.0, h - back.height() as f32, 1.0);
+        }
+        if let Some(replay) = &rk.replay {
+            blit(
+                &mut screen,
+                replay,
+                w - 200.0 * u - replay.width() as f32 / 2.0,
+                575.0 * u - replay.height() as f32 / 2.0,
+                1.0,
+            );
+        }
         let g = grade(&snap, self.mods);
         let cx = w - 189.7 * u;
         let cy = (PANEL_Y + 218.7) * u;

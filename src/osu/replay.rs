@@ -9,6 +9,7 @@ pub const MOD_HALF_TIME: u32 = 1 << 8;
 pub const MOD_NIGHTCORE: u32 = 1 << 9;
 pub const MOD_AUTO: u32 = 1 << 11;
 pub const MOD_MIRROR: u32 = 1 << 30;
+pub const MOD_SCORE_V2: u32 = 1 << 29;
 
 #[derive(Clone, Debug, Default)]
 pub struct Replay {

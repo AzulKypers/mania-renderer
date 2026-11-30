@@ -27,6 +27,7 @@ pub struct Replay {
     pub mods: u32,
     pub timestamp: i64,
     pub frames: Vec<(i32, u32)>,
+    pub random_seed: Option<i32>,
 }
 
 impl Replay {
@@ -134,15 +135,18 @@ pub fn parse_file(path: &Path) -> Result<Replay> {
     let mut raw = Vec::new();
     lzma_rs::lzma_decompress(&mut Cursor::new(compressed), &mut raw)
         .context("cannot decompress the replay data")?;
-    replay.frames = decode_frames(&String::from_utf8_lossy(&raw));
+    let (frames, seed) = decode_frames(&String::from_utf8_lossy(&raw));
+    replay.frames = frames;
+    replay.random_seed = seed;
     if replay.mode != 3 {
         bail!("this replay is not osu!mania (mode {})", replay.mode);
     }
     Ok(replay)
 }
 
-fn decode_frames(text: &str) -> Vec<(i32, u32)> {
+fn decode_frames(text: &str) -> (Vec<(i32, u32)>, Option<i32>) {
     let mut frames = Vec::new();
+    let mut seed = None;
     let mut time: i64 = 0;
     for segment in text.split(',') {
         let parts: Vec<&str> = segment.trim().split('|').collect();
@@ -151,6 +155,9 @@ fn decode_frames(text: &str) -> Vec<(i32, u32)> {
         }
         let delta = parts[0].parse::<f64>().unwrap_or(0.0).round() as i64;
         if delta == -12345 {
+            if let Ok(v) = parts[3].trim().parse::<f64>() {
+                seed = Some(v as i64 as i32);
+            }
             continue;
         }
         time += delta;
@@ -162,7 +169,74 @@ fn decode_frames(text: &str) -> Vec<(i32, u32)> {
         };
         frames.push((time as i32, keys));
     }
-    frames
+    (frames, seed)
+}
+
+struct DotNetRandom {
+    seeds: [i32; 56],
+    inext: usize,
+    inextp: usize,
+}
+
+impl DotNetRandom {
+    fn new(seed: i32) -> Self {
+        const MBIG: i32 = i32::MAX;
+        let mut seeds = [0i32; 56];
+        let sub = if seed == i32::MIN { i32::MAX } else { seed.abs() };
+        let mut mj = 161_803_398 - sub;
+        seeds[55] = mj;
+        let mut mk = 1i32;
+        for i in 1..55 {
+            let ii = (21 * i) % 55;
+            seeds[ii] = mk;
+            mk = mj - mk;
+            if mk < 0 {
+                mk += MBIG;
+            }
+            mj = seeds[ii];
+        }
+        for _ in 1..5 {
+            for i in 1..56 {
+                seeds[i] = seeds[i].wrapping_sub(seeds[1 + (i + 30) % 55]);
+                if seeds[i] < 0 {
+                    seeds[i] += MBIG;
+                }
+            }
+        }
+        Self { seeds, inext: 0, inextp: 21 }
+    }
+
+    fn sample(&mut self) -> f64 {
+        self.inext = if self.inext + 1 >= 56 { 1 } else { self.inext + 1 };
+        self.inextp = if self.inextp + 1 >= 56 { 1 } else { self.inextp + 1 };
+        let mut r = self.seeds[self.inext].wrapping_sub(self.seeds[self.inextp]);
+        if r == i32::MAX {
+            r -= 1;
+        }
+        if r < 0 {
+            r += i32::MAX;
+        }
+        self.seeds[self.inext] = r;
+        r as f64 * (1.0 / i32::MAX as f64)
+    }
+
+    fn next(&mut self, max: usize) -> usize {
+        (self.sample() * max as f64) as usize
+    }
+}
+
+pub fn random_columns(keys: usize, seed: i32) -> Vec<usize> {
+    let mut rng = DotNetRandom::new(seed);
+    let mut order = Vec::with_capacity(keys);
+    let mut used = vec![false; keys];
+    while order.len() < keys {
+        let c = rng.next(keys).min(keys - 1);
+        if !used[c] {
+            used[c] = true;
+            order.push(c);
+        }
+    }
+    order
 }
 
 #[derive(Clone, Copy, Debug)]

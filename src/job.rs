@@ -183,6 +183,17 @@ pub fn sanitize_mods(mut mods: u32) -> u32 {
     mods
 }
 
+fn apply_random(map: &mut beatmap::Beatmap, seed: i32) {
+    if map.keys < 2 {
+        return;
+    }
+    let order = replay::random_columns(map.keys, seed);
+    for n in &mut map.notes {
+        n.column = order[n.column];
+    }
+    map.notes.sort_by_key(|n| (n.time, n.column));
+}
+
 pub fn prepare(
     source: &Source,
     settings: &JobSettings,
@@ -220,6 +231,11 @@ pub fn prepare(
                     n.column = map.keys - 1 - n.column;
                 }
             }
+            if r.mods & (1 << 21) != 0 {
+                if let Some(seed) = r.random_seed {
+                    apply_random(&mut map, seed);
+                }
+            }
             (
                 r.mods,
                 replay::key_events(&r.frames, map.keys, false),
@@ -233,19 +249,9 @@ pub fn prepare(
                     n.column = map.keys - 1 - n.column;
                 }
             }
-            if mods & (1 << 21) != 0 && map.keys > 1 {
-                let mut order: Vec<usize> = (0..map.keys).collect();
-                let mut seed = map.notes.len() as u64 ^ 0x9E37_79B9_7F4A_7C15 ^ (map.title.len() as u64).wrapping_mul(0x100_0000_01B3);
-                for i in (1..order.len()).rev() {
-                    seed ^= seed << 13;
-                    seed ^= seed >> 7;
-                    seed ^= seed << 17;
-                    order.swap(i, (seed % (i as u64 + 1)) as usize);
-                }
-                for n in &mut map.notes {
-                    n.column = order[n.column];
-                }
-                map.notes.sort_by_key(|n| (n.time, n.column));
+            if mods & (1 << 21) != 0 {
+                let seed = (map.notes.len() as i64 * 7919 + map.title.len() as i64 * 104_729 + map.keys as i64) as i32;
+                apply_random(&mut map, seed);
             }
             (mods, game::autoplay_events(&map), true)
         }

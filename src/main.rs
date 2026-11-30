@@ -263,6 +263,11 @@ fn main() {
             Ok(None) => println!("sin actualizaciones (actual {})", updater::current_version()),
             Err(e) => println!("no se pudo revisar: {e:#}"),
         },
+        Some("rdperm") if args.len() >= 4 => {
+            let seed: i32 = args[2].parse().unwrap_or(0);
+            let keys: usize = args[3].parse().unwrap_or(4);
+            println!("{seed} {keys} {:?}", osu::replay::random_columns(keys, seed));
+        }
         Some("modcheck") if args.len() >= 3 => {
             let m: u32 = args[2].parse().unwrap_or(0);
             println!("{m} -> {}", job::sanitize_mods(m));

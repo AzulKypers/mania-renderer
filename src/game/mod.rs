@@ -400,7 +400,13 @@ pub fn simulate(map: &Beatmap, events: &[KeyEvent], mods: u32) -> Simulation {
         hp: 1.0,
         ..Default::default()
     };
-    let drain = map.hp;
+    let drain = if mods & MOD_HARD_ROCK != 0 {
+        (map.hp * 1.4).min(10.0)
+    } else if mods & MOD_EASY != 0 {
+        map.hp * 0.5
+    } else {
+        map.hp
+    };
     snapshots.push(s);
     let mut bonus = 100.0f64;
     let mut base = 0.0;

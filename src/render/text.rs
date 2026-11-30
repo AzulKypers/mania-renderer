@@ -7,6 +7,53 @@ pub static UBUNTU: &[u8] = include_bytes!("../../assets/fonts/Ubuntu-Regular.ttf
 pub static NOTO_JP: &[u8] = include_bytes!("../../assets/fonts/NotoSansJP-Regular.ttf");
 pub static NOTO_KR: &[u8] = include_bytes!("../../assets/fonts/NotoSansKR-Regular.ttf");
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Face {
+    Ubuntu,
+    UbuntuLight,
+    UbuntuMedium,
+    Roboto,
+    Comfortaa,
+    ComfortaaLight,
+    ComfortaaBold,
+    Baloo,
+    BalooMedium,
+    Rounded,
+    Chewy,
+}
+
+impl Face {
+    fn bytes(self) -> &'static [u8] {
+        match self {
+            Face::Ubuntu => UBUNTU,
+            Face::UbuntuLight => include_bytes!("../../assets/fonts/Ubuntu-300.ttf"),
+            Face::UbuntuMedium => include_bytes!("../../assets/fonts/Ubuntu-500.ttf"),
+            Face::Roboto => include_bytes!("../../assets/fonts/Roboto-Medium.ttf"),
+            Face::Comfortaa => include_bytes!("../../assets/fonts/Comfortaa-regular.ttf"),
+            Face::ComfortaaLight => include_bytes!("../../assets/fonts/Comfortaa-300.ttf"),
+            Face::ComfortaaBold => include_bytes!("../../assets/fonts/Comfortaa-700.ttf"),
+            Face::Baloo => include_bytes!("../../assets/fonts/Baloo2-Bold.ttf"),
+            Face::BalooMedium => include_bytes!("../../assets/fonts/Baloo2-Medium.ttf"),
+            Face::Rounded => include_bytes!("../../assets/fonts/MPLUSRounded1c-ExtraBold.ttf"),
+            Face::Chewy => include_bytes!("../../assets/fonts/Chewy-Regular.ttf"),
+        }
+    }
+}
+
+const ALL_FACES: [Face; 11] = [
+    Face::Ubuntu,
+    Face::UbuntuLight,
+    Face::UbuntuMedium,
+    Face::Roboto,
+    Face::Comfortaa,
+    Face::ComfortaaLight,
+    Face::ComfortaaBold,
+    Face::Baloo,
+    Face::BalooMedium,
+    Face::Rounded,
+    Face::Chewy,
+];
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Align {
     Left,
@@ -18,7 +65,8 @@ type Glyph = Arc<(Metrics, Vec<u8>)>;
 
 pub struct TextRenderer {
     fonts: Vec<Font>,
-    cache: RwLock<HashMap<(char, u32, bool), Glyph>>,
+    faces: RwLock<HashMap<Face, Arc<Font>>>,
+    cache: RwLock<HashMap<(char, u32, bool, u8), Glyph>>,
 }
 
 impl TextRenderer {
@@ -29,8 +77,25 @@ impl TextRenderer {
             .collect();
         TextRenderer {
             fonts,
+            faces: RwLock::new(HashMap::new()),
             cache: RwLock::new(HashMap::new()),
         }
+    }
+
+    fn face_font(&self, face: Face) -> Option<Arc<Font>> {
+        if face == Face::Ubuntu {
+            return None;
+        }
+        if let Some(f) = self.faces.read().unwrap().get(&face) {
+            return Some(f.clone());
+        }
+        let font = Arc::new(Font::from_bytes(face.bytes(), FontSettings::default()).ok()?);
+        self.faces.write().unwrap().insert(face, font.clone());
+        Some(font)
+    }
+
+    fn face_index(face: Face) -> u8 {
+        ALL_FACES.iter().position(|f| *f == face).unwrap_or(0) as u8
     }
 
     fn font_for(&self, c: char) -> &Font {
@@ -41,11 +106,19 @@ impl TextRenderer {
     }
 
     fn glyph(&self, c: char, size: f32, bold: bool) -> Glyph {
-        let key = (c, (size * 4.0).round() as u32, bold);
+        self.glyph_face(c, size, bold, Face::Ubuntu)
+    }
+
+    fn glyph_face(&self, c: char, size: f32, bold: bool, face: Face) -> Glyph {
+        let key = (c, (size * 4.0).round() as u32, bold, Self::face_index(face));
         if let Some(g) = self.cache.read().unwrap().get(&key) {
             return g.clone();
         }
-        let (metrics, mut bitmap) = self.font_for(c).rasterize(c, size);
+        let custom = self.face_font(face).filter(|f| f.lookup_glyph_index(c) != 0);
+        let (metrics, mut bitmap) = match &custom {
+            Some(f) => f.rasterize(c, size),
+            None => self.font_for(c).rasterize(c, size),
+        };
         if bold && metrics.width > 0 {
             let w = metrics.width;
             let src = bitmap.clone();
@@ -62,8 +135,12 @@ impl TextRenderer {
     }
 
     pub fn measure(&self, text: &str, size: f32, bold: bool) -> f32 {
+        self.measure_face(text, size, bold, Face::Ubuntu)
+    }
+
+    pub fn measure_face(&self, text: &str, size: f32, bold: bool, face: Face) -> f32 {
         text.chars()
-            .map(|c| self.glyph(c, size, bold).0.advance_width)
+            .map(|c| self.glyph_face(c, size, bold, face).0.advance_width)
             .sum()
     }
 
@@ -78,7 +155,22 @@ impl TextRenderer {
         align: Align,
         bold: bool,
     ) {
-        let width = self.measure(text, size, bold);
+        self.draw_face(dst, text, x, y_top, size, color, align, bold, Face::Ubuntu);
+    }
+
+    pub fn draw_face(
+        &self,
+        dst: &mut Pixmap,
+        text: &str,
+        x: f32,
+        y_top: f32,
+        size: f32,
+        color: [u8; 4],
+        align: Align,
+        bold: bool,
+        face: Face,
+    ) {
+        let width = self.measure_face(text, size, bold, face);
         let mut pen = match align {
             Align::Left => x,
             Align::Center => x - width / 2.0,
@@ -89,7 +181,7 @@ impl TextRenderer {
         let stride = dst.width() as usize * 4;
         let data = dst.data_mut();
         for c in text.chars() {
-            let g = self.glyph(c, size, bold);
+            let g = self.glyph_face(c, size, bold, face);
             let (m, bitmap) = (&g.0, &g.1);
             let gx = (pen + m.xmin as f32).round() as i32;
             let gy = (baseline - m.height as f32 - m.ymin as f32).round() as i32;

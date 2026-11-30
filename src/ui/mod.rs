@@ -2711,16 +2711,30 @@ impl App {
                 "https://github.com/ppy/osu-resources",
             ),
             (
+                if es {
+                    "Overlays de tosu (diseño original)"
+                } else {
+                    "tosu overlays (original design)"
+                },
+                "Dartandr, jassper0, VictimCrasher, Xynogen, Albert, KapiWilq, Belikhun, Happy_24, ned_flanders".into(),
+                if es {
+                    "tosu (tosuapp) · github.com/tosuapp/counters".into()
+                } else {
+                    "tosu (tosuapp) · github.com/tosuapp/counters".into()
+                },
+                "https://github.com/tosuapp/counters",
+            ),
+            (
                 if es { "Fuentes" } else { "Fonts" },
-                "Ubuntu (Canonical) · Noto Sans (Google)".into(),
-                "Ubuntu Font Licence · SIL OFL 1.1".into(),
-                "https://design.ubuntu.com/font",
+                "Ubuntu · Noto Sans · Roboto · Comfortaa · Baloo 2 · M PLUS Rounded · Chewy".into(),
+                "Ubuntu Font Licence · SIL OFL 1.1 · Apache 2.0".into(),
+                "https://fonts.google.com",
             ),
         ];
         let note = if es {
-            "Este programa no está afiliado ni respaldado por ppy. \"osu!\" es una marca de ppy Pty Ltd. Los overlays se recrearon desde cero, sin copiar código, imágenes ni fuentes."
+            "Este programa no está afiliado ni respaldado por ppy. \"osu!\" es una marca de ppy Pty Ltd. Los overlays se recrearon desde cero, sin copiar código ni imágenes; solo se incluyen fuentes de licencia libre."
         } else {
-            "This program is not affiliated with or endorsed by ppy. \"osu!\" is a trademark of ppy Pty Ltd. The overlays were re-created from scratch, without copying code, images or fonts."
+            "This program is not affiliated with or endorsed by ppy. \"osu!\" is a trademark of ppy Pty Ltd. The overlays were re-created from scratch, without copying code or images; only freely licensed fonts are included."
         };
         let title = self.t("credits_btn");
         let done = self.t("done");
@@ -2733,7 +2747,7 @@ impl App {
                 ui.allocate_rect(screen, Sense::click());
                 ui.painter()
                     .rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(190));
-                let card = Rect::from_center_size(screen.center(), vec2(620.0, 580.0));
+                let card = Rect::from_center_size(screen.center(), vec2(660.0, 640.0));
                 widgets::section(ui, card, &title);
                 if let Some(logo) = &self.logo {
                     widgets::logo(
@@ -2765,20 +2779,22 @@ impl App {
                         widgets::font(12.0),
                         theme::DIM,
                     );
-                    ui.painter().text(
-                        pos2(card.min.x + 24.0, y + 17.0),
-                        Align2::LEFT_TOP,
-                        who,
+                    let who_galley = ui.painter().layout(
+                        who.clone(),
                         widgets::font(15.0),
                         Color32::WHITE,
+                        card.width() - 48.0,
                     );
+                    let extra_y = y + 17.0 + who_galley.size().y + 2.0;
+                    let grow = (who_galley.size().y - 18.0).max(0.0);
+                    ui.painter().galley(pos2(card.min.x + 24.0, y + 17.0), who_galley, Color32::WHITE);
                     let galley = ui.painter().layout_no_wrap(
                         extra.clone(),
                         widgets::font(12.0),
                         theme::GOLD,
                     );
                     let area =
-                        Rect::from_min_size(pos2(card.min.x + 24.0, y + 37.0), galley.size());
+                        Rect::from_min_size(pos2(card.min.x + 24.0, extra_y), galley.size());
                     let resp = ui
                         .interact(area, egui::Id::new(("link", n)), Sense::click())
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -2803,7 +2819,7 @@ impl App {
                     if resp.clicked() {
                         open_url(link);
                     }
-                    y += 62.0;
+                    y += 58.0 + grow;
                 }
                 let galley = ui.painter().layout(
                     note.to_string(),

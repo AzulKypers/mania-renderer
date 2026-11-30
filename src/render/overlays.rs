@@ -294,7 +294,9 @@ impl Scene {
                 "osukps" => self.ov_osukps(&mut p, cfg, t),
                 "mods" => self.ov_mods(&mut p, cfg, t),
                 "maniacat" => self.ov_cat(&mut p, cfg, t),
-                _ => {}
+                _ => {
+                    self.draw_port(&mut p, cfg, t);
+                }
             }
         }
     }

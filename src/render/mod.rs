@@ -1,6 +1,8 @@
 pub mod assets;
 pub mod fastblit;
 mod overlays;
+mod ports;
+mod ports2;
 mod results;
 pub mod shapes;
 pub mod skin;
@@ -95,6 +97,9 @@ pub struct Scene {
     cover_blur: Option<Pixmap>,
     play_end: Option<f64>,
     results_bg: Option<Pixmap>,
+    port_bg_img: Option<Pixmap>,
+    port_bpm: std::sync::OnceLock<(Vec<(f64, f64)>, Vec<(f64, f64)>)>,
+    port_cache: std::sync::RwLock<std::collections::HashMap<String, std::sync::Arc<Pixmap>>>,
 }
 
 const UNITS_PER_MS: f64 = 402.0 / 11485.0;
@@ -146,10 +151,10 @@ impl Scene {
         let mut pp_curve = Vec::new();
         if opts.overlays.iter().any(|o| {
             o.enabled
-                && matches!(
+                && (matches!(
                     o.id.as_str(),
                     "panel" | "hitcount_text" | "nowplaying_disk" | "hitcount_bar"
-                )
+                ) || o.id.starts_with("tosu_"))
         }) {
             let mut t = map.first_time() as f64;
             let last = map.last_time() as f64;
@@ -168,6 +173,14 @@ impl Scene {
             }
         }
         let (cover, cover_round, cover_blur) = build_covers(&map);
+        let port_bg_img = if opts.overlays.iter().any(|o| o.enabled && o.id.starts_with("tosu_")) {
+            map.background_path().and_then(|p| load_pixmap(&p)).and_then(|img| {
+                let k = (1280.0 / img.width() as f32).min(1.0);
+                scaled(&img, img.width() as f32 * k, img.height() as f32 * k)
+            })
+        } else {
+            None
+        };
         let segments = build_segments(&map, opts.scroll, rate, opts.bpm_scale);
         let dist = |t: f64| distance(&segments, t);
         let note_d: Vec<f64> = map.notes.iter().map(|n| dist(n.time as f64)).collect();
@@ -271,6 +284,9 @@ impl Scene {
             nps,
             cover,
             cover_round,
+            port_bg_img,
+            port_bpm: std::sync::OnceLock::new(),
+            port_cache: std::sync::RwLock::new(std::collections::HashMap::new()),
             cover_blur,
             bg_raw,
             storyboard,

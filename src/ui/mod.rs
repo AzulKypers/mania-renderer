@@ -1253,7 +1253,6 @@ impl App {
             let count = list.split_whitespace().count();
             let label = if count == 0 { self.t("mods_btn") } else { format!("{} ({count})", self.t("mods_btn")) };
             if widgets::tri_button(ui, r(358.0, 226.0, 102.0, 30.0), &label, None, &flat, enabled, time)
-                .on_hover_text(list.clone())
                 .clicked()
             {
                 self.show_mods = true;

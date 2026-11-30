@@ -2,7 +2,11 @@ use std::path::Path;
 use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
 
 pub fn load_pixmap(path: &Path) -> Option<Pixmap> {
-    let img = image::open(path).ok()?.to_rgba8();
+    let img = match image::open(path) {
+        Ok(i) => i,
+        Err(_) => image::load_from_memory(&std::fs::read(path).ok()?).ok()?,
+    }
+    .to_rgba8();
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
         return None;

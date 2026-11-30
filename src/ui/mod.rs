@@ -107,6 +107,10 @@ enum Mode {
 
 struct App {
     s: Settings,
+    profile_link: String,
+    profile_info: Option<crate::profile::Profile>,
+    profile_task: Option<Arc<std::sync::Mutex<Option<Result<crate::profile::Profile, String>>>>>,
+    profile_msg: String,
     overlays: Vec<crate::overlays::catalog::OverlayConfig>,
     strings: Strings,
     replay_items: Vec<Item>,
@@ -327,6 +331,10 @@ impl App {
             show_credits: false,
             show_help: false,
             show_mods: std::env::var("MR_TEST_MODS").is_ok(),
+            profile_link: String::new(),
+            profile_info: crate::profile::load(),
+            profile_task: None,
+            profile_msg: String::new(),
             installing_ffmpeg: false,
             update: None,
             update_progress: None,
@@ -611,7 +619,10 @@ impl App {
             scene: None,
             t: 0.0,
             tex: None,
-            selected: 0,
+            selected: std::env::var("MR_TEST_SELECT")
+                .ok()
+                .and_then(|id| self.overlays.iter().position(|o| o.id == id))
+                .unwrap_or(0),
             rendering: false,
             dirty: false,
         });
@@ -2279,6 +2290,96 @@ impl App {
         ctx.request_repaint();
     }
 
+    fn draw_profile_box(&mut self, ui: &mut egui::Ui, es: bool) {
+        if self.profile_link.is_empty() {
+            if let Some(p) = &self.profile_info {
+                self.profile_link = p.url.clone();
+            }
+        }
+        let mut finished = None;
+        if let Some(task) = &self.profile_task {
+            if let Some(done) = task.lock().unwrap().take() {
+                finished = Some(done);
+            }
+        }
+        if let Some(done) = finished {
+            self.profile_task = None;
+            match done {
+                Ok(p) => {
+                    self.profile_msg = String::new();
+                    self.profile_info = Some(p);
+                    self.request_editor_frame();
+                }
+                Err(e) => {
+                    self.profile_msg = if es { format!("No se pudo cargar: {e}") } else { format!("Could not load: {e}") };
+                }
+            }
+        }
+        let busy = self.profile_task.is_some();
+        ui.add_space(10.0);
+        ui.label(
+            egui::RichText::new(if es { "Tu perfil de osu! (link del perfil)" } else { "Your osu! profile (profile link)" })
+                .size(13.0)
+                .color(theme::DIM),
+        );
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.profile_link)
+                    .desired_width(420.0)
+                    .hint_text("https://osu.ppy.sh/users/..."),
+            );
+            let load = if es { "Cargar perfil" } else { "Load profile" };
+            if ui.add_enabled(!busy, egui::Button::new(egui::RichText::new(load).size(12.5))).clicked() {
+                if crate::profile::user_segment(&self.profile_link).is_none() {
+                    self.profile_msg = if es {
+                        "Pega el link de tu perfil, por ejemplo https://osu.ppy.sh/users/123456".into()
+                    } else {
+                        "Paste your profile link, for example https://osu.ppy.sh/users/123456".into()
+                    };
+                } else {
+                    let slot = Arc::new(std::sync::Mutex::new(None));
+                    let out = slot.clone();
+                    let link = self.profile_link.clone();
+                    std::thread::spawn(move || {
+                        let r = crate::profile::fetch(&link).map_err(|e| format!("{e:#}"));
+                        *out.lock().unwrap() = Some(r);
+                    });
+                    self.profile_task = Some(slot);
+                    self.profile_msg.clear();
+                }
+            }
+            if self.profile_info.is_some() && !busy {
+                let remove = if es { "Quitar" } else { "Remove" };
+                if ui.button(egui::RichText::new(remove).size(12.5)).clicked() {
+                    crate::profile::clear();
+                    self.profile_info = None;
+                    self.profile_link.clear();
+                    self.request_editor_frame();
+                }
+            }
+        });
+        let line = if busy {
+            if es { "Descargando el perfil...".to_string() } else { "Downloading the profile...".to_string() }
+        } else if !self.profile_msg.is_empty() {
+            self.profile_msg.clone()
+        } else if let Some(p) = &self.profile_info {
+            let rank = p.global_rank.map(|r| format!("#{r}")).unwrap_or_else(|| "-".into());
+            if es {
+                format!("Guardado: {} · {} · {:.0}pp · actualizado {} (se usa sin internet)", p.username, rank, p.pp, p.fetched_at)
+            } else {
+                format!("Saved: {} · {} · {:.0}pp · updated {} (works offline)", p.username, rank, p.pp, p.fetched_at)
+            }
+        } else if es {
+            "Sin perfil: se usa el nombre del replay.".to_string()
+        } else {
+            "No profile: the replay's player name is used.".to_string()
+        };
+        ui.label(egui::RichText::new(line).size(12.0).color(theme::DIM));
+        if busy {
+            ui.ctx().request_repaint();
+        }
+    }
+
     fn draw_editor(&mut self, ctx: &egui::Context) {
         if self.editor.is_none() {
             return;
@@ -2402,9 +2503,12 @@ impl App {
                 ui.painter()
                     .rect_filled(side, Rounding::same(6.0), theme::PANEL);
                 ui.allocate_new_ui(egui::UiBuilder::new().max_rect(side.shrink(8.0)), |ui| {
+                    ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
                     egui::ScrollArea::vertical()
                         .id_salt("ovlist")
                         .auto_shrink([false, false])
+                        .drag_to_scroll(true)
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                         .show(ui, |ui| {
                             for i in 0..self.overlays.len() {
                                 let id = self.overlays[i].id.clone();
@@ -2420,17 +2524,38 @@ impl App {
                                             selected = i;
                                         }
                                     }
-                                    let text = egui::RichText::new(name).size(13.0).color(
+                                    let max_w = ui.available_width() - 6.0;
+                                    let fits = |s: &str| {
+                                        ui.painter()
+                                            .layout_no_wrap(s.to_string(), egui::FontId::proportional(13.0), theme::TEXT)
+                                            .size()
+                                            .x
+                                            <= max_w
+                                    };
+                                    let mut shown = name.to_string();
+                                    if !fits(&shown) {
+                                        let chars: Vec<char> = name.chars().collect();
+                                        let mut n = chars.len();
+                                        while n > 1 {
+                                            n -= 1;
+                                            let cand: String = chars[..n].iter().collect::<String>().trim_end().to_string() + "…";
+                                            if fits(&cand) {
+                                                shown = cand;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    let truncated = shown != name;
+                                    let text = egui::RichText::new(shown).size(13.0).color(
                                         if i == selected {
                                             theme::SALMON
                                         } else {
                                             theme::TEXT
                                         },
                                     );
-                                    if ui
-                                        .add(egui::SelectableLabel::new(i == selected, text))
-                                        .clicked()
-                                    {
+                                    let resp = ui.add(egui::SelectableLabel::new(i == selected, text));
+                                    let resp = if truncated { resp.on_hover_text(name) } else { resp };
+                                    if resp.clicked() {
                                         selected = i;
                                     }
                                 });
@@ -2520,6 +2645,9 @@ impl App {
                                     }
                                 }
                             });
+                        if o.id == "tosu_usercard" {
+                            self.draw_profile_box(ui, lang == 1);
+                        }
                     },
                 );
                 if ui.input(|i| i.pointer.any_released()) {
@@ -3318,11 +3446,13 @@ impl App {
                     .map(|e| e.tex.is_some())
                     .unwrap_or(false)
             {
-                if let Some(o) = self.overlays.iter_mut().find(|o| o.id == "nowplaying") {
+                let pick = std::env::var("MR_TEST_SELECT").unwrap_or_else(|_| "nowplaying".into());
+                if let Some(o) = self.overlays.iter_mut().find(|o| o.id == pick) {
                     o.enabled = true;
                 }
+                let sel = self.overlays.iter().position(|o| o.id == pick).unwrap_or(1);
                 if let Some(ed) = self.editor.as_mut() {
-                    ed.selected = 1;
+                    ed.selected = sel;
                     if ed.dirty || ed.rendering {
                     } else if self.frames < 99000 {
                         self.frames = 99000;

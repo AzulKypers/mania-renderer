@@ -48,6 +48,28 @@ const COLORS_RANDOM: &[(&str, [&str; 2])] = &[
     ("pink", ["Pink", "Rosa"]),
 ];
 
+const ONOFF: &[(&str, [&str; 2])] = &[("on", ["Show", "Mostrar"]), ("off", ["Hide", "Ocultar"])];
+
+const ACCENT: &[(&str, [&str; 2])] = &[
+    ("default", ["Original", "Original"]),
+    ("white", ["White", "Blanco"]),
+    ("orange", ["Orange", "Naranja"]),
+    ("blue", ["Blue", "Azul"]),
+    ("pink", ["Pink", "Rosa"]),
+    ("green", ["Green", "Verde"]),
+    ("purple", ["Purple", "Morado"]),
+    ("red", ["Red", "Rojo"]),
+    ("yellow", ["Yellow", "Amarillo"]),
+];
+
+const fn onoff(key: &'static str, label: [&'static str; 2]) -> OptionDef {
+    OptionDef { key, label, choices: ONOFF, default: "on" }
+}
+
+const fn accent(key: &'static str, label: [&'static str; 2]) -> OptionDef {
+    OptionDef { key, label, choices: ACCENT, default: "default" }
+}
+
 pub const CATALOG: &[OverlayDef] = &[
     OverlayDef {
         id: "kps",
@@ -423,7 +445,11 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (345.0, 100.0),
         pos: (20.0, 960.0),
         enabled: false,
-        options: &[],
+        options: &[
+            accent("accent", ["Accent color", "Color de acento"]),
+            onoff("fc", ["pp if FC bubble", "Burbuja pp si FC"]),
+            onoff("progress", ["Progress bar", "Barra de progreso"]),
+        ],
     },
     OverlayDef {
         id: "tosu_simplistic",
@@ -431,7 +457,12 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (640.0, 125.0),
         pos: (20.0, 940.0),
         enabled: false,
-        options: &[],
+        options: &[
+            accent("accent", ["Accent color", "Color de acento"]),
+            onoff("rank", ["Rank letter", "Letra de rango"]),
+            onoff("fc", ["pp if FC badge", "Etiqueta pp si FC"]),
+            onoff("progress", ["Progress line", "Línea de progreso"]),
+        ],
     },
     OverlayDef {
         id: "tosu_victimcrasher",
@@ -439,7 +470,17 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (600.0, 132.0),
         pos: (20.0, 930.0),
         enabled: false,
-        options: &[],
+        options: &[
+            onoff("bg", ["Map background", "Fondo del mapa"]),
+            onoff("stats", ["CS/AR/OD/HP boxes", "Cajas CS/AR/OD/HP"]),
+            onoff("mods", ["Mod icons", "Íconos de mods"]),
+            OptionDef {
+                key: "dim",
+                label: ["Background dim", "Oscurecer fondo"],
+                choices: &[("light", ["Light", "Poco"]), ("normal", ["Normal", "Normal"]), ("dark", ["Dark", "Mucho"])],
+                default: "normal",
+            },
+        ],
     },
     OverlayDef {
         id: "tosu_recomfortaa",
@@ -447,7 +488,12 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (1152.0, 244.0),
         pos: (384.0, 820.0),
         enabled: false,
-        options: &[],
+        options: &[
+            onoff("bg", ["Map background", "Fondo del mapa"]),
+            accent("accent", ["pp color", "Color de pp"]),
+            onoff("rank", ["Rank letter", "Letra de rango"]),
+            onoff("info", ["Song info", "Datos de la canción"]),
+        ],
     },
     OverlayDef {
         id: "tosu_monokai",
@@ -455,7 +501,12 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (512.0, 148.0),
         pos: (20.0, 920.0),
         enabled: false,
-        options: &[],
+        options: &[
+            accent("accent", ["Accent color", "Color de acento"]),
+            onoff("bg", ["Map background", "Fondo del mapa"]),
+            onoff("rank", ["Show rank every 10 s", "Mostrar rango cada 10 s"]),
+            onoff("boxes", ["Mapper and difficulty boxes", "Cajas de mapper y dificultad"]),
+        ],
     },
     OverlayDef {
         id: "tosu_hitcount",
@@ -463,7 +514,23 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (240.0, 420.0),
         pos: (20.0, 300.0),
         enabled: false,
-        options: &[],
+        options: &[
+            OptionDef {
+                key: "size",
+                label: ["Text size", "Tamaño del texto"],
+                choices: &[("20", ["Small", "Pequeño"]), ("25", ["Normal", "Normal"]), ("30", ["Large", "Grande"])],
+                default: "25",
+            },
+            onoff("stats", ["PP, UR, ratio, combo", "PP, UR, ratio, combo"]),
+            onoff("hits", ["Hit counts", "Conteo de golpes"]),
+            onoff("earlylate", ["Early / Late", "Temprano / Tarde"]),
+            OptionDef {
+                key: "values",
+                label: ["Number color", "Color de los números"],
+                choices: &[("white", ["White", "Blanco"]), ("label", ["Same as label", "Igual a la etiqueta"])],
+                default: "white",
+            },
+        ],
     },
     OverlayDef {
         id: "tosu_judgement",
@@ -471,7 +538,22 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (1000.0, 220.0),
         pos: (460.0, 840.0),
         enabled: false,
-        options: &[],
+        options: &[
+            OptionDef {
+                key: "ticks",
+                label: ["Tick color", "Color de las marcas"],
+                choices: &[("white", ["White", "Blanco"]), ("judgement", ["By judgement", "Según el juicio"])],
+                default: "white",
+            },
+            onoff("counts", ["Hit counts", "Conteo de golpes"]),
+            onoff("arrow", ["Average arrow", "Flecha de promedio"]),
+            OptionDef {
+                key: "panel",
+                label: ["Background panel", "Panel de fondo"],
+                choices: &[("off", ["Hide", "Ocultar"]), ("on", ["Show", "Mostrar"])],
+                default: "off",
+            },
+        ],
     },
     OverlayDef {
         id: "tosu_hiterror",
@@ -479,7 +561,22 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (720.0, 100.0),
         pos: (600.0, 960.0),
         enabled: false,
-        options: &[],
+        options: &[
+            onoff("ur", ["Unstable rate", "Unstable rate"]),
+            onoff("arrow", ["Average arrow", "Flecha de promedio"]),
+            OptionDef {
+                key: "late50",
+                label: ["Late 50 window", "Ventana 50 tarde"],
+                choices: &[("off", ["Hide (osu!)", "Ocultar (osu!)"]), ("on", ["Show", "Mostrar"])],
+                default: "off",
+            },
+            OptionDef {
+                key: "width",
+                label: ["Meter width", "Ancho de la barra"],
+                choices: &[("0.75", ["Narrow", "Angosta"]), ("1", ["Normal", "Normal"]), ("1.5", ["Wide", "Ancha"]), ("2", ["Very wide", "Muy ancha"])],
+                default: "1",
+            },
+        ],
     },
     OverlayDef {
         id: "tosu_pp",
@@ -487,7 +584,17 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (380.0, 270.0),
         pos: (20.0, 400.0),
         enabled: false,
-        options: &[],
+        options: &[
+            accent("accent", ["Accent color", "Color de acento"]),
+            OptionDef {
+                key: "bg",
+                label: ["Background", "Fondo"],
+                choices: &[("20", ["Transparent", "Transparente"]), ("60", ["Semi", "Semi"]), ("100", ["Solid", "Sólido"]), ("0", ["None", "Ninguno"])],
+                default: "20",
+            },
+            onoff("legend", ["Legend", "Leyenda"]),
+            onoff("guides", ["Accuracy bands", "Franjas de precisión"]),
+        ],
     },
     OverlayDef {
         id: "tosu_usercard",
@@ -495,7 +602,31 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (420.0, 108.0),
         pos: (20.0, 20.0),
         enabled: false,
-        options: &[],
+        options: &[
+            OptionDef {
+                key: "status",
+                label: ["Card color", "Color de la tarjeta"],
+                choices: &[
+                    ("playing", ["Playing (teal)", "Jugando (verde azulado)"]),
+                    ("idle", ["Idle (navy)", "Inactivo (azul marino)"]),
+                    ("spectating", ["Spectating (purple)", "Espectando (morado)"]),
+                    ("multiplayer", ["Multiplayer (gold)", "Multijugador (dorado)"]),
+                    ("modding", ["Modding (green)", "Modding (verde)"]),
+                    ("editing", ["Editing (red)", "Editando (rojo)"]),
+                ],
+                default: "playing",
+            },
+            OptionDef {
+                key: "show",
+                label: ["Bottom line", "Línea inferior"],
+                choices: &[
+                    ("cycle", ["Alternate every 10 s", "Alternar cada 10 s"]),
+                    ("stats", ["Rank, pp, accuracy", "Rango, pp, precisión"]),
+                    ("status", ["Playing...", "Jugando..."]),
+                ],
+                default: "cycle",
+            },
+        ],
     },
     OverlayDef {
         id: "tosu_btmc",
@@ -503,7 +634,18 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (680.0, 176.0),
         pos: (20.0, 880.0),
         enabled: false,
-        options: &[],
+        options: &[
+            accent("outline", ["Outline color", "Color del borde"]),
+            OptionDef {
+                key: "theme",
+                label: ["Panel color", "Color del panel"],
+                choices: &[("blue", ["Blue", "Azul"]), ("purple", ["Purple", "Morado"]), ("red", ["Red", "Rojo"]), ("green", ["Green", "Verde"]), ("dark", ["Dark", "Oscuro"])],
+                default: "blue",
+            },
+            onoff("graph", ["Difficulty graph", "Gráfica de dificultad"]),
+            onoff("glow", ["Beat glow", "Brillo al ritmo"]),
+            onoff("mods", ["Mods tab", "Pestaña de mods"]),
+        ],
     },
     OverlayDef {
         id: "tosu_bpm",
@@ -511,7 +653,22 @@ pub const CATALOG: &[OverlayDef] = &[
         size: (980.0, 430.0),
         pos: (20.0, 400.0),
         enabled: false,
-        options: &[],
+        options: &[
+            OptionDef {
+                key: "window",
+                label: ["Time window", "Ventana de tiempo"],
+                choices: &[("15", ["15 s", "15 s"]), ("30", ["30 s", "30 s"]), ("60", ["60 s", "60 s"]), ("0", ["Whole map", "Mapa completo"])],
+                default: "15",
+            },
+            OptionDef {
+                key: "average",
+                label: ["Smoothing", "Suavizado"],
+                choices: &[("3", ["3 notes", "3 notas"]), ("5", ["5 notes", "5 notas"]), ("10", ["10 notes", "10 notas"])],
+                default: "5",
+            },
+            accent("player", ["Player color", "Color del jugador"]),
+            accent("perfect", ["Perfect color", "Color perfecto"]),
+        ],
     },
 ];
 

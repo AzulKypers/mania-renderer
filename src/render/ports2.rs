@@ -166,7 +166,7 @@ impl Scene {
     fn port_hitcount(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
         let face = Face::Roboto;
-        let size = 25.0;
+        let size = live.num("size", 25.0);
         let lh = size * 1.25;
         let (lx, rx) = (4.0, 234.0);
         let s = &live.snap;
@@ -180,36 +180,47 @@ impl Scene {
         };
         let (e, l, _, _) = self.early_late(t);
         let gold = hex("#ffcc22");
-        let rows: Vec<Option<(&str, String, [u8; 4])>> = vec![
-            Some(("PP", format!("{}pp", live.pp.round()), WHITE)),
-            Some(("UR", format!("{:.2}", s.ur), WHITE)),
-            Some(("Ratio", ratio, WHITE)),
-            Some(("Max Combo", s.max_combo.to_string(), WHITE)),
-            None,
-            Some(("MAX", s.counts[0].to_string(), WHITE)),
-            Some(("Perfect", s.counts[1].to_string(), gold)),
-            Some(("Great", s.counts[2].to_string(), hex("#47e547"))),
-            Some(("Good", s.counts[3].to_string(), hex("#50b4ff"))),
-            Some(("Bad", s.counts[4].to_string(), hex("#888888"))),
-            Some(("Miss", s.counts[5].to_string(), hex("#ff0000"))),
-            None,
-            Some(("Early", e.to_string(), hex("#0000ff"))),
-            Some(("Late", l.to_string(), hex("#ff0000"))),
-        ];
+        let mut rows: Vec<Option<(&str, String, [u8; 4])>> = Vec::new();
+        if live.on("stats") {
+            rows.push(Some(("PP", format!("{}pp", live.pp.round()), WHITE)));
+            rows.push(Some(("UR", format!("{:.2}", s.ur), WHITE)));
+            rows.push(Some(("Ratio", ratio, WHITE)));
+            rows.push(Some(("Max Combo", s.max_combo.to_string(), WHITE)));
+        }
+        if live.on("hits") {
+            if !rows.is_empty() {
+                rows.push(None);
+            }
+            rows.push(Some(("MAX", s.counts[0].to_string(), WHITE)));
+            rows.push(Some(("Perfect", s.counts[1].to_string(), gold)));
+            rows.push(Some(("Great", s.counts[2].to_string(), hex("#47e547"))));
+            rows.push(Some(("Good", s.counts[3].to_string(), hex("#50b4ff"))));
+            rows.push(Some(("Bad", s.counts[4].to_string(), hex("#888888"))));
+            rows.push(Some(("Miss", s.counts[5].to_string(), hex("#ff0000"))));
+        }
+        if live.on("earlylate") {
+            if !rows.is_empty() {
+                rows.push(None);
+            }
+            rows.push(Some(("Early", e.to_string(), hex("#0000ff"))));
+            rows.push(Some(("Late", l.to_string(), hex("#ff0000"))));
+        }
+        let label_values = live.get("values") == "label";
         let mut y = 4.0 + (lh - size) / 2.0;
         for r in rows {
             match r {
                 None => y += size * 0.75,
                 Some((label, value, c)) => {
                     p.outlined(tx, face, label, lx, y, size, c, Align::Left);
-                    p.outlined(tx, face, &value, rx, y, size, WHITE, Align::Right);
+                    let vc = if label_values { c } else { WHITE };
+                    p.outlined(tx, face, &value, rx, y, size, vc, Align::Right);
                     y += lh;
                 }
             }
         }
     }
 
-    fn port_judgement(&self, p: &mut P, t: f64, _live: &Live) {
+    fn port_judgement(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
         let w = &self.sim.windows;
         let r = self.rate;
@@ -218,18 +229,23 @@ impl Scene {
         let cx = 500.0f32;
         let my = 95.0f32;
         let max_bar = wins[4] * 4.0;
+        if live.get("panel") == "on" {
+            p.rrect(cx - max_bar / 2.0 - 10.0, my - 25.0, max_bar + 20.0, if live.on("counts") { 130.0 } else { 75.0 }, 0.0, [0, 0, 0, 128]);
+        }
         for i in (0..5).rev() {
             let bw = wins[i] * 4.0;
             p.rrect(cx - bw / 2.0, my - 10.0, bw, 20.0, 0.0, palette[i]);
         }
         let errors: Vec<(f64, f64, usize)> = self.hit_errors_until(t).collect();
-        for (at, err, _) in errors.iter().rev() {
+        let by_judgement = live.get("ticks") == "judgement";
+        for (at, err, kind) in errors.iter().rev() {
             let age = t - at;
             if age > 2000.0 {
                 break;
             }
             let a = if age < 1000.0 { 1.0 } else { 1.0 - ((age - 1000.0) / 1000.0) as f32 };
-            p.rrect(cx + *err as f32 * 2.0 - 3.0, my - 15.0, 6.0, 30.0, 3.0, rgba(WHITE, a));
+            let c = if by_judgement { palette[(*kind).min(5)] } else { WHITE };
+            p.rrect(cx + *err as f32 * 2.0 - 3.0, my - 15.0, 6.0, 30.0, 3.0, rgba(c, a));
         }
         p.rrect(cx - 3.0, my - 20.0, 6.0, 40.0, 3.0, WHITE);
         let recent: Vec<f64> = errors.iter().rev().take(100).map(|e| e.1).collect();
@@ -256,8 +272,13 @@ impl Scene {
         let arrow = |q: &mut P, dx: f32, dy: f32, c: [u8; 4]| {
             q.line_path(&[(ax - 12.0 + dx, ay + 5.0 + dy), (ax + dx, ay - 6.0 + dy), (ax + 12.0 + dx, ay + 5.0 + dy)], 5.0, c, None);
         };
-        arrow(p, 0.0, 2.0, [0, 0, 0, 150]);
-        arrow(p, 0.0, 0.0, WHITE);
+        if live.on("arrow") {
+            arrow(p, 0.0, 2.0, [0, 0, 0, 150]);
+            arrow(p, 0.0, 0.0, WHITE);
+        }
+        if !live.on("counts") {
+            return;
+        }
         let (_, _, early, late) = self.early_late(t);
         let maxc = self.sim.snapshot_at(t).counts[0];
         let digit = 40.0 * 0.65;
@@ -293,12 +314,12 @@ impl Scene {
     fn port_hiterror(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
         let w = &self.sim.windows;
-        let px = 1.125f32;
+        let px = 1.125f32 * live.num("width", 1.0);
         let cx = 360.0;
         let bar = 74.0;
         let edges = [w.max, w.great, w.good, w.ok, w.meh];
         let cols = [hex("#99ddff"), hex("#47b6eb"), hex("#99ffa0"), hex("#47eb54"), hex("#ebc247")];
-        let late_count = 4;
+        let late_count = if live.get("late50") == "on" { 5 } else { 4 };
         let mut prev = 0.0;
         for i in 0..5 {
             let a = prev as f32 * px;
@@ -316,7 +337,7 @@ impl Scene {
         let end = self.sim.judgements.partition_point(|j| j.time <= t);
         for j in &self.sim.judgements[..end] {
             let Some(o) = j.offset else { continue };
-            if o > w.ok {
+            if o > w.ok && late_count == 4 {
                 continue;
             }
             let ci = edges.iter().position(|e| o.abs() <= *e).unwrap_or(4);
@@ -338,8 +359,13 @@ impl Scene {
         let chev = |q: &mut P, c: [u8; 4], d: f32| {
             q.line_path(&[(ax - 6.0, ay - 3.0 + d), (ax, ay + 3.0 + d), (ax + 6.0, ay - 3.0 + d)], 2.2, c, None);
         };
-        chev(p, [0, 0, 0, 160], 1.0);
-        chev(p, WHITE, 0.0);
+        if live.on("arrow") {
+            chev(p, [0, 0, 0, 160], 1.0);
+            chev(p, WHITE, 0.0);
+        }
+        if !live.on("ur") {
+            return;
+        }
         let ur = self.count_up(t, 1000.0, &|x| (self.sim.snapshot_at(x).ur * 100.0).round() / 100.0);
         let _ = live;
         p.ft_glow(tx, Face::Roboto, &format!("UR: {ur:.2}"), cx, 8.0, 24.0, WHITE, Align::Center, [0, 0, 0, 255], 5.0, 0.0);
@@ -347,9 +373,12 @@ impl Scene {
 
     fn port_pp(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
-        let accent = hex("#4db8ff");
+        let accent = live.accent("accent", hex("#4db8ff"));
         let (w, h) = (380.0, 270.0);
-        p.rrect(0.0, 0.0, w, h, 8.0, [33, 33, 33, 51]);
+        let bg = (live.num("bg", 20.0).clamp(0.0, 100.0) / 100.0 * 255.0) as u8;
+        if bg > 0 {
+            p.rrect(0.0, 0.0, w, h, 8.0, [33, 33, 33, bg]);
+        }
         p.ft(tx, Face::Comfortaa, "pp", 16.0, 9.0, 16.0, WHITE, Align::Left);
         let shown = self.count_up(t, 400.0, &|x| self.live(x).pp);
         p.ft(tx, Face::ComfortaaBold, &format!("{shown:.2}"), 16.0, 32.0, 32.0, WHITE, Align::Left);
@@ -367,7 +396,7 @@ impl Scene {
         };
         let max_pp = pp_acc(1.0).max(1.0);
         let yv = |v: f64| gy0 + 2.0 + (gh - 4.0) * (1.0 - (v / max_pp).clamp(0.0, 1.2) as f32);
-        for a in [98, 96, 94, 92, 90] {
+        for a in [98, 96, 94, 92, 90].into_iter().filter(|_| live.on("guides")) {
             let v = pp_acc(a as f64 / 100.0);
             let next = pp_acc((a + 2) as f64 / 100.0);
             let top = yv(next);
@@ -446,65 +475,189 @@ impl Scene {
         ];
         let mut lx = gx0 - 3.2;
         let ly = gy1 + 8.0 + 8.0;
-        for (label, c) in legends {
+        for (label, c) in legends.into_iter().filter(|_| live.on("legend")) {
             p.circle(lx + 4.0, ly - 0.8, 4.0, c);
             p.ft_mid(tx, Face::Comfortaa, label, lx + 12.0, ly, 8.0, c, Align::Left);
             lx += 12.0 + p.measure(tx, Face::Comfortaa, label, 8.0) + 8.0;
         }
     }
 
-    fn port_usercard(&self, p: &mut P, _t: f64, _live: &Live) {
+    fn port_usercard(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
-        let status = hex("#2e576b");
+        let status_key = match live.get("status") { "" => "playing", s => s };
+        let status = hex(match status_key {
+            "idle" => "#0f1e4b",
+            "spectating" => "#3d2e6b",
+            "multiplayer" => "#bea51e",
+            "modding" => "#2e6b33",
+            "editing" => "#92383b",
+            _ => "#2e576b",
+        });
         let w = 420.0;
-        self.cached_layer(p, "usercard_bg", 0.0, 0.0, w, 112.0, |q| {
+        let prof_arc = self.profile();
+        let prof = prof_arc.as_deref();
+        self.cached_layer(p, &format!("usercard_bg_{status_key}"), 0.0, 0.0, w, 112.0, |q| {
             q.rrect(0.0, 52.0, w, 56.0, 12.0, status);
             q.shadow(0.0, 2.0, w, 68.0, 12.0, 4.0, [0, 0, 0, 64]);
             q.rrect(0.0, 0.0, w, 68.0, 12.0, status);
-            if let Some(bg) = self.port_bg() {
+            let cover = prof.and_then(|pr| pr.cover.as_ref()).or_else(|| if prof.is_none() { self.port_bg() } else { None });
+            if let Some(bg) = cover {
                 q.cover(bg, 0.0, 0.0, w, 68.0, 12.0, 1.0);
             }
             q.rrect(0.0, 0.0, w, 68.0, 12.0, [0, 0, 0, 128]);
+            if let Some(pr) = prof {
+                let c = if pr.data.colour.starts_with('#') { Some(hex(&pr.data.colour)) } else { None };
+                if let Some(c) = c {
+                    q.grad(0.0, 0.0, 160.0, 68.0, 12.0, &[(0.0, c), (1.0, rgba(c, 0.0))], 90.0);
+                }
+            }
         });
-        let name = if self.opts.player.trim().is_empty() { "Guest".to_string() } else { self.opts.player.clone() };
-        let seed = name.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
-        let hue = (seed % 360) as f32;
-        let (r, g, b) = hsl(hue, 0.45, 0.42);
-        p.rrect(4.0, 4.0, 60.0, 60.0, 8.0, [r, g, b, 255]);
-        let initial: String = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
-        p.ft_mid(tx, Face::ComfortaaBold, &initial, 34.0, 35.0, 30.0, WHITE, Align::Center);
-        p.ft_glow(tx, Face::ComfortaaBold, &name, 72.0, 14.0, 16.0, WHITE, Align::Left, [0, 0, 0, 128], 2.0, 0.0);
-        p.ft(tx, Face::ComfortaaBold, "osu!mania", 72.0, 38.0, 12.0, rgba(WHITE, 0.85), Align::Left);
-        mania_icon(p, 30.0, 88.0, 12.0, mix(status, WHITE, 0.8));
-        let hl = mix(status, WHITE, 0.8);
-        let mid = mix(status, WHITE, 0.5);
-        let rest = format!(" {} - {} [{}]", self.map.artist, self.map.title, self.map.version);
-        let pw = p.measure(tx, Face::ComfortaaBold, "Playing", 12.0);
-        p.ft_mid(tx, Face::ComfortaaBold, "Playing", 72.0, 88.0, 12.0, hl, Align::Left);
-        let max = w - 72.0 - pw - 6.0;
-        let mut text = rest.clone();
-        while p.measure(tx, Face::ComfortaaBold, &text, 12.0) > max && text.chars().count() > 4 {
-            text = text.chars().take(text.chars().count() - 2).collect::<String>();
-            text.push('…');
-            text = text.replace("……", "…");
+        let name = match prof {
+            Some(pr) => pr.data.username.clone(),
+            None if self.opts.player.trim().is_empty() => "Guest".to_string(),
+            None => self.opts.player.clone(),
+        };
+        match prof.and_then(|pr| pr.avatar.as_ref()) {
+            Some(av) => {
+                let saved = p.alpha;
+                p.cover(av, 4.0, 4.0, 60.0, 60.0, 8.0, 1.0);
+                p.alpha = saved;
+            }
+            None => {
+                let seed = name.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+                let (r, g, b) = hsl((seed % 360) as f32, 0.45, 0.42);
+                p.rrect(4.0, 4.0, 60.0, 60.0, 8.0, [r, g, b, 255]);
+                let initial: String = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+                p.ft_mid(tx, Face::ComfortaaBold, &initial, 34.0, 35.0, 30.0, WHITE, Align::Center);
+            }
         }
-        p.ft_mid(tx, Face::ComfortaaBold, &text, 72.0 + pw, 88.0, 12.0, mid, Align::Left);
+        let title = prof
+            .map(|pr| if !pr.data.title.is_empty() { pr.data.title.clone() } else { pr.data.groups.first().map(|g| g.name.clone()).unwrap_or_default() })
+            .unwrap_or_default();
+        let mx = 72.0;
+        let (name_y, badge_y) = if title.is_empty() { (13.5, 36.0) } else { (8.0, 42.0) };
+        p.ft_glow(tx, Face::ComfortaaBold, &name, mx, name_y, 16.0, WHITE, Align::Left, [0, 0, 0, 128], 2.0, 0.0);
+        if !title.is_empty() {
+            p.ft_glow(tx, Face::ComfortaaBold, &title, mx, name_y + 18.0, 12.0, WHITE, Align::Left, [0, 0, 0, 128], 2.0, 0.0);
+        }
+        let mut bx = mx;
+        if let Some(pr) = prof {
+            if let Some(flag) = &pr.flag {
+                p.clip(bx, badge_y, 22.2, 16.0, |q| q.cover(flag, bx, badge_y, 22.2, 16.0, 4.0, 1.0));
+                bx += 22.2 + 4.0;
+            } else if !pr.data.country_code.is_empty() {
+                p.rrect(bx, badge_y, 24.0, 16.0, 4.0, [0, 0, 0, 120]);
+                p.ft_mid(tx, Face::ComfortaaBold, &pr.data.country_code, bx + 12.0, badge_y + 8.0, 10.0, WHITE, Align::Center);
+                bx += 28.0;
+            }
+            if let Some(team) = &pr.team {
+                p.rrect(bx, badge_y, 32.0, 16.0, 4.0, hex("#333333"));
+                p.icon(team, bx, badge_y, 32.0, 16.0);
+                bx += 32.0 + 4.0;
+            }
+            for g in &pr.data.groups {
+                let gw = p.measure(tx, Face::ComfortaaBold, &g.identifier, 12.0) + 16.0;
+                p.rrect(bx, badge_y - 2.0, gw, 20.0, 10.0, [23, 28, 26, 191]);
+                let gc = if g.colour.starts_with('#') { hex(&g.colour) } else { WHITE };
+                p.ft_mid(tx, Face::ComfortaaBold, &g.identifier, bx + 8.0, badge_y + 8.0, 12.0, gc, Align::Left);
+                bx += gw + 4.0;
+            }
+            if pr.data.supporter {
+                p.rrect(bx, badge_y, 40.0, 16.0, 8.0, hex("#EB549C"));
+                heart(p, bx + 20.0, badge_y + 8.0, 4.8, WHITE);
+            }
+            let (hx, hy) = (391.0, 34.0);
+            hexagon(p, hx, hy, 22.0, 3.0, tier_colours(pr.data.global_rank).0);
+            p.ft_mid(tx, Face::ComfortaaBold, &pr.data.level.to_string(), hx, hy + 1.0, 14.0, WHITE, Align::Center);
+        } else {
+            p.ft(tx, Face::ComfortaaBold, "osu!mania", mx, badge_y, 12.0, rgba(WHITE, 0.85), Align::Left);
+        }
+        mania_icon(p, 34.0, 88.0, 12.0, mix(status, WHITE, 0.8));
+        let rel = ((t - self.start) / self.rate).max(0.0);
+        let phase = (rel / 10000.0).floor() as i64;
+        let into = rel - phase as f64 * 10000.0;
+        let showing_status = prof.is_none() || phase % 2 == 0;
+        let (status_a, items_a) = if prof.is_none() || live.get("show") == "status" {
+            (1.0f32, 0.0f32)
+        } else if live.get("show") == "stats" {
+            (0.0, 1.0)
+        } else {
+            let first = phase == 0;
+            let out = (1.0 - (into / 600.0)).clamp(0.0, 1.0) as f32;
+            let inn = ((into - 600.0) / 600.0).clamp(0.0, 1.0) as f32;
+            if showing_status {
+                (if first { 1.0 } else { inn }, if first { 0.0 } else { out })
+            } else {
+                (out, inn)
+            }
+        };
+        if status_a > 0.0 {
+            let saved = p.alpha;
+            p.alpha *= status_a;
+            let hl = mix(status, WHITE, 0.8);
+            let mid = mix(status, WHITE, 0.5);
+            let rest = format!(" {} - {} [{}]", self.map.artist, self.map.title, self.map.version);
+            let pw = p.measure(tx, Face::ComfortaaBold, "Playing", 12.0);
+            p.ft_mid(tx, Face::ComfortaaBold, "Playing", 72.0, 88.0, 12.0, hl, Align::Left);
+            let max = w - 72.0 - pw - 6.0;
+            let mut text = rest.clone();
+            while p.measure(tx, Face::ComfortaaBold, &text, 12.0) > max && text.chars().count() > 4 {
+                let keep = text.chars().count() - 2;
+                text = text.chars().take(keep).collect::<String>().trim_end_matches('…').to_string() + "…";
+            }
+            p.ft_mid(tx, Face::ComfortaaBold, &text, 72.0 + pw, 88.0, 12.0, mid, Align::Left);
+            p.alpha = saved;
+        }
+        if let (Some(pr), true) = (prof, items_a > 0.0) {
+            let saved = p.alpha;
+            p.alpha *= items_a;
+            let label = mix(status, WHITE, 0.7);
+            let rank = pr.data.global_rank.map(|r| format!("#{}", group_digits(r))).unwrap_or_else(|| "-".into());
+            let (c1, c2) = tier_colours(pr.data.global_rank);
+            let rows = 10;
+            for r in 0..rows {
+                let k = r as f32 / (rows - 1) as f32;
+                let c = mix(c1, c2, k);
+                let y0 = 79.0 + r as f32 * 2.0;
+                p.clip(72.0, y0, 164.0, if r == rows - 1 { 12.0 } else { 2.0 }, |q| {
+                    q.ft_mid(tx, Face::ComfortaaBold, &rank, 73.0, 89.0, 20.0, c, Align::Left);
+                });
+            }
+            p.clip(72.0, 74.0, 164.0, 5.0, |q| {
+                q.ft_mid(tx, Face::ComfortaaBold, &rank, 73.0, 89.0, 20.0, c1, Align::Left);
+            });
+            let items = [
+                ("pp", group_digits(pr.data.pp.round() as u64)),
+                ("accuracy", format!("{:.2}%", pr.data.accuracy)),
+            ];
+            for (k, (l, v)) in items.iter().enumerate() {
+                let x = 72.0 + 164.0 + 8.0 + k as f32 * 90.0;
+                p.ft(tx, Face::Comfortaa, l, x, 77.0, 10.0, label, Align::Left);
+                p.ft(tx, Face::ComfortaaBold, v, x, 90.0, 12.0, WHITE, Align::Left);
+            }
+            p.alpha = saved;
+        }
     }
 
     fn port_btmc(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
-        let outline = hex("#F3F589");
-        let (g1, g2) = (hex("#1D3860"), hex("#072045"));
-        let dashed = hex("#254982");
+        let outline = live.accent("outline", hex("#F3F589"));
+        let (g1, g2, dashed) = match live.get("theme") {
+            "purple" => (hex("#3b1d60"), hex("#1d0745"), hex("#5a2582")),
+            "red" => (hex("#601d2a"), hex("#450712"), hex("#82253a")),
+            "green" => (hex("#1d6038"), hex("#07451e"), hex("#25824a")),
+            "dark" => (hex("#2a2a2a"), hex("#111111"), hex("#444444")),
+            _ => (hex("#1D3860"), hex("#072045"), hex("#254982")),
+        };
         let (x0, y0, w, h) = (100.0f32, 0.0f32, 570.0f32, 92.0f32);
         let bw = 4.8;
         let beat = self.map.beat_length_at(t).max(1.0) / self.rate;
         let phase = (((t - self.map.timing.first().map(|tp| tp.time).unwrap_or(0.0)) / self.rate / beat).rem_euclid(1.0)) as f32;
         let glow = if phase < 0.25 { 20.0 - 20.0 * phase } else if phase < 0.75 { 15.0 - 30.0 * (phase - 0.25) } else { 20.0 * (phase - 0.75) };
-        if glow > 0.5 {
+        if glow > 0.5 && live.on("glow") {
             let saved = p.alpha;
             p.alpha *= glow / 20.0;
-            self.cached_layer(p, "btmc_glow", x0 - 40.0, y0 - 30.0, w + 80.0, 150.0, |q| {
+            self.cached_layer(p, &format!("btmc_glow_{:?}", outline), x0 - 40.0, y0 - 30.0, w + 80.0, 150.0, |q| {
                 q.shadow(x0, y0 + 13.5, w, 65.0, 15.0, 20.0, rgba(outline, 0.9));
             });
             p.alpha = saved;
@@ -516,7 +669,7 @@ impl Scene {
             }
             v
         };
-        if !mods.is_empty() {
+        if !mods.is_empty() && live.on("mods") {
             p.rrect(10.0, 14.0, 110.0, 70.0, 12.0, g2);
             p.rrect(10.0, 14.0, 110.0, 70.0, 12.0, [0, 0, 0, 0]);
             p.ft(tx, Face::Baloo, "Mods", 28.0, 20.0, 16.0, WHITE, Align::Left);
@@ -593,6 +746,9 @@ impl Scene {
         p.ft_mid(tx, Face::Baloo, &cur, rx + rw * 0.25, py + 1.0, 16.0, WHITE, Align::Center);
         p.ft_mid(tx, Face::Baloo, "/", rx + rw * 0.5, py + 1.0, 16.0, WHITE, Align::Center);
         p.ft_mid(tx, Face::Baloo, &fc, rx + rw * 0.75, py + 1.0, 16.0, WHITE, Align::Center);
+        if !live.on("graph") {
+            return;
+        }
         let (gx, gy, gw, gh) = (107.0f32, h + 8.0, 549.0f32, 64.0f32);
         let first = self.map.first_time() as f64;
         let bins = self.nps.len().max(1);
@@ -624,7 +780,7 @@ impl Scene {
         });
     }
 
-    fn port_bpm(&self, p: &mut P, t: f64, _live: &Live) {
+    fn port_bpm(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
         let (px, py, pw, ph) = (10.0f32, 10.0f32, 960.0f32, 410.0f32);
         self.cached_layer(p, "bpm_panel", 0.0, 0.0, 980.0, 480.0, |q| {
@@ -640,9 +796,11 @@ impl Scene {
         let last = (self.map.last_time() as f64).max(first + 1.0);
         let total = (self.map.last_time() as f64 + 2000.0) / self.rate;
         p.ft(tx, Face::Roboto, &format!("{} / {}", fmt_time(t / self.rate), fmt_time(total)), px + 18.0, py + 16.0 + 22.0, 12.0, muted, Align::Left);
-        let player_c = hex("#34d399");
-        let perfect_c = hex("#facc15");
-        let (player, perfect) = self.port_bpm.get_or_init(|| {
+        let player_c = live.accent("player", hex("#34d399"));
+        let perfect_c = live.accent("perfect", hex("#facc15"));
+        let avg = live.num("average", 5.0).clamp(1.0, 100.0) as usize;
+        let cached = self.port_bpm.read().unwrap().get(&avg).cloned();
+        let data = cached.unwrap_or_else(|| {
             let mut times: Vec<f64> = self.sim.key_events.iter().filter(|e| e.down).map(|e| e.time as f64).collect();
             times.sort_by(|a, b| a.partial_cmp(b).unwrap());
             let mut grouped: Vec<f64> = Vec::with_capacity(times.len());
@@ -652,13 +810,16 @@ impl Scene {
                     _ => grouped.push(x),
                 }
             }
-            let player = bpm_points(&grouped, 1000.0, self.rate);
+            let player = bpm_points(&grouped, 1000.0, self.rate, avg);
             let mut note_times: Vec<f64> = self.map.notes.iter().map(|n| n.time as f64).collect();
             note_times.sort_by(|a, b| a.partial_cmp(b).unwrap());
             note_times.dedup_by(|a, b| (*a - *b).abs() < 1.0);
-            let perfect = bpm_points(&note_times, 1000.0 * self.rate, self.rate);
-            (player, perfect)
+            let perfect = bpm_points(&note_times, 1000.0 * self.rate, self.rate, avg);
+            let d = std::sync::Arc::new((player, perfect));
+            self.port_bpm.write().unwrap().insert(avg, d.clone());
+            d
         });
+        let (player, perfect) = (&data.0, &data.1);
         let current = player
             .iter()
             .rev()
@@ -683,7 +844,8 @@ impl Scene {
         let (cw, ch) = (pw - 36.0, ph - 16.0 - 18.0 - 50.0);
         let (pl, pr, pt, pb) = (48.0f32, 16.0f32, 14.0f32, 34.0f32);
         let (gx, gy, gw, gh) = (cx0 + pl, cy0 + pt, cw - pl - pr, ch - pt - pb);
-        let window = 15000.0 * self.rate;
+        let secs = live.num("window", 15.0);
+        let window = if secs <= 0.0 { f64::MAX } else { secs as f64 * 1000.0 * self.rate };
         let (vs, ve) = if window >= last - first {
             (first, last)
         } else {
@@ -751,7 +913,7 @@ impl Scene {
     }
 }
 
-fn bpm_points(times: &[f64], idle: f64, rate: f64) -> Vec<(f64, f64)> {
+fn bpm_points(times: &[f64], idle: f64, rate: f64, avg: usize) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = Vec::new();
     let mut samples: Vec<f64> = Vec::new();
     for w in times.windows(2) {
@@ -770,7 +932,7 @@ fn bpm_points(times: &[f64], idle: f64, rate: f64) -> Vec<(f64, f64)> {
             out.push((w[0] + idle, 0.0));
         }
         samples.push(b);
-        if samples.len() > 5 {
+        if samples.len() > avg {
             samples.remove(0);
         }
         let avg = (samples.iter().sum::<f64>() / samples.len() as f64).round();
@@ -821,4 +983,56 @@ fn dashed_v(p: &mut P, x: f32, y: f32, h: f32, c: [u8; 4]) {
 
 fn dashed_h(p: &mut P, x: f32, y: f32, w: f32, c: [u8; 4]) {
     p.line_path(&[(x, y + 1.5), (x + w, y + 1.5)], 3.0, c, Some((6.0, 4.0, 0.0)));
+}
+
+fn group_digits(v: u64) -> String {
+    let s = v.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn tier_colours(rank: Option<u64>) -> ([u8; 4], [u8; 4]) {
+    let Some(r) = rank else {
+        return (hex("#bab3ab"), hex("#bab3ab"));
+    };
+    let pct = r as f64 / 870000.0 * 100.0;
+    let (a, b) = if r <= 100 {
+        ("#ffe600", "#ed82ff")
+    } else if pct <= 0.05 {
+        ("#97dcff", "#ed82ff")
+    } else if pct <= 0.15 {
+        ("#d9f8d3", "#a0cf96")
+    } else if pct <= 0.5 {
+        ("#a8f0ef", "#52e0df")
+    } else if pct <= 1.5 {
+        ("#f0e4a8", "#e0c952")
+    } else if pct <= 5.0 {
+        ("#e0e0eb", "#a3a3c2")
+    } else if pct <= 15.0 {
+        ("#b88f7a", "#855c47")
+    } else {
+        ("#bab3ab", "#bab3ab")
+    };
+    (hex(a), hex(b))
+}
+
+fn hexagon(p: &mut P, cx: f32, cy: f32, r: f32, width: f32, c: [u8; 4]) {
+    let mut pts = Vec::new();
+    for i in 0..=6 {
+        let a = std::f32::consts::PI / 3.0 * i as f32 - std::f32::consts::FRAC_PI_2;
+        pts.push((cx + a.cos() * r, cy + a.sin() * r));
+    }
+    p.line_path(&pts, width, c, None);
+}
+
+fn heart(p: &mut P, cx: f32, cy: f32, r: f32, c: [u8; 4]) {
+    p.circle(cx - r * 0.5, cy - r * 0.2, r * 0.55, c);
+    p.circle(cx + r * 0.5, cy - r * 0.2, r * 0.55, c);
+    p.area_path(&[(cx - r * 1.02, cy), (cx + r * 1.02, cy), (cx, cy + r * 1.05)], c);
 }

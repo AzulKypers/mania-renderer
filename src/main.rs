@@ -6,6 +6,7 @@ mod game;
 mod job;
 mod osu;
 mod overlays;
+mod profile;
 mod render;
 mod settings;
 mod storyboard;
@@ -124,6 +125,10 @@ fn main() {
             let rgba = ui::export_icon(256);
             let _ = image::save_buffer(&args[2], &rgba, 256, 256, image::ColorType::Rgba8);
         }
+        Some("profilefetch") if args.len() >= 3 => match profile::fetch(&args[2]) {
+            Ok(p) => println!("{p:#?}"),
+            Err(e) => println!("error: {e:#}"),
+        },
         Some("stars") => {
             for f in &args[2..] {
                 if let Ok(map) = osu::beatmap::parse_file(Path::new(f)) {

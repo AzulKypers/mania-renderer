@@ -10,11 +10,34 @@ use tiny_skia::{
 };
 
 pub struct Live {
+    pub opts: std::collections::BTreeMap<String, String>,
     pub snap: Snapshot,
     pub pp: f64,
     pub pp_fc: f64,
     pub grade: &'static str,
     pub progress: f32,
+}
+
+impl Live {
+    pub fn on(&self, key: &str) -> bool {
+        self.opts.get(key).map(|v| v != "off").unwrap_or(true)
+    }
+
+    pub fn get(&self, key: &str) -> &str {
+        self.opts.get(key).map(|v| v.as_str()).unwrap_or("")
+    }
+
+    pub fn accent(&self, key: &str, default: [u8; 4]) -> [u8; 4] {
+        match self.get(key) {
+            "" | "default" => default,
+            "white" => [255, 255, 255, 255],
+            other => crate::overlays::catalog::colour(other),
+        }
+    }
+
+    pub fn num(&self, key: &str, default: f32) -> f32 {
+        self.get(key).parse().unwrap_or(default)
+    }
 }
 
 pub fn rgba(c: [u8; 4], a: f32) -> [u8; 4] {
@@ -379,6 +402,7 @@ impl Scene {
         let first = self.map.first_time() as f64;
         let last = (self.map.last_time() as f64).max(first + 1.0);
         Live {
+            opts: Default::default(),
             snap,
             pp,
             pp_fc,
@@ -467,7 +491,7 @@ impl Scene {
     }
 
     pub(super) fn port_bg(&self) -> Option<&Pixmap> {
-        self.port_bg_img.as_ref().or(self.cover.as_ref())
+        self.port_bg_image().or(self.cover.as_ref())
     }
 
     pub(super) fn bpm_at(&self, t: f64) -> f64 {
@@ -483,7 +507,8 @@ impl Scene {
     }
 
     pub(super) fn draw_port(&self, p: &mut P, cfg: &OverlayConfig, t: f64) -> bool {
-        let live = self.live(t);
+        let mut live = self.live(t);
+        live.opts = cfg.options.clone();
         match cfg.id.as_str() {
             "tosu_ingame2" => self.port_ingame2(p, t, &live),
             "tosu_simplistic" => self.port_simplistic(p, t, &live),
@@ -497,9 +522,9 @@ impl Scene {
 
     fn port_ingame2(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
-        let accent = hex("#582A7D");
+        let accent = live.accent("accent", hex("#582A7D"));
         let miss = live.snap.counts[5];
-        let fc_vis = if miss > 0 {
+        let fc_vis = if miss > 0 && live.on("fc") {
             let since = self.last_hit_change(t, 5).map(|first| {
                 let firsts = self.sim.judgements.iter().find(|j| j.kind.index() == 5).map(|j| j.time).unwrap_or(first);
                 t - firsts
@@ -514,8 +539,10 @@ impl Scene {
         let unit_w = p.measure(tx, Face::Rounded, "pp", 30.0);
         p.ft_mid(tx, Face::Rounded, "pp", 325.0, 62.0, 30.0, accent, Align::Right);
         p.ft_mid(tx, Face::Rounded, &pps, 325.0 - unit_w, 62.0, 30.0, [255, 255, 255, 255], Align::Right);
-        p.rrect(10.0, 40.0, 188.0, 4.0, 2.0, hex("#272727"));
-        p.rrect(10.0, 40.0, 178.0 * live.progress, 4.0, 2.0, accent);
+        if live.on("progress") {
+            p.rrect(10.0, 40.0, 188.0, 4.0, 2.0, hex("#272727"));
+            p.rrect(10.0, 40.0, 178.0 * live.progress, 4.0, 2.0, accent);
+        }
         let cols = [hex("#2A7D3D"), hex("#2A377D"), hex("#7D2A2A"), hex("#999999")];
         let idx = [3usize, 4, 5];
         for i in 0..4 {
@@ -547,8 +574,8 @@ impl Scene {
 
     fn port_simplistic(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
-        let accent = [88, 55, 236, 255];
-        let accent2 = [48, 29, 131, 255];
+        let accent = live.accent("accent", [88, 55, 236, 255]);
+        let accent2 = [(accent[0] as f32 * 0.55) as u8, (accent[1] as f32 * 0.53) as u8, (accent[2] as f32 * 0.55) as u8, 255];
         let (gc, _) = match live.grade {
             "XH" | "SH" => (hex("#e0e0e0"), 0),
             "X" | "S" => (hex("#d6c253"), 0),
@@ -558,13 +585,17 @@ impl Scene {
             _ => (hex("#f04848"), 0),
         };
         let label = grade_label(live.grade);
-        p.ft_glow(tx, Face::Roboto, &label, 70.0, 70.0 - 37.5, 75.0, gc, Align::Center, gc, 8.0, 0.0);
+        if live.on("rank") {
+            p.ft_glow(tx, Face::Roboto, &label, 70.0, 70.0 - 37.5, 75.0, gc, Align::Center, gc, 8.0, 0.0);
+        }
         let (bx, by, bw, bh) = (130.0, 25.0, 500.0, 90.0);
         self.cached_layer(p, "simplistic_shadow", bx - 40.0, by - 30.0, bw + 80.0, bh + 80.0, |q| {
             q.shadow(bx, by + 10.0, bw, bh, 10.0, 20.0, [0, 0, 0, 200]);
         });
-        p.rrect(bx, by + 5.0, bw, bh, 10.0, [128, 128, 128, 255]);
-        if live.progress > 0.0 {
+        if live.on("progress") {
+            p.rrect(bx, by + 5.0, bw, bh, 10.0, [128, 128, 128, 255]);
+        }
+        if live.progress > 0.0 && live.on("progress") {
             let shift = ((t / 5000.0) % 2.0) as f32;
             let s = if shift > 1.0 { 2.0 - shift } else { shift };
             p.grad(bx, by + 5.0, bw * live.progress, bh, 10.0, &[(0.0, if s > 0.5 { accent2 } else { accent }), (1.0, if s > 0.5 { accent } else { accent2 })], 135.0);
@@ -594,7 +625,7 @@ impl Scene {
             p.rrect(cx - 5.0, by + 67.5, 10.0, 5.0, 5.0, cols[i]);
             x += widths[i] + gap;
         }
-        if live.snap.counts[5] > 0 {
+        if live.snap.counts[5] > 0 && live.on("fc") {
             let first = self.sim.judgements.iter().find(|j| j.kind.index() == 5).map(|j| j.time).unwrap_or(t);
             let s = ((t - first) / 200.0).clamp(0.0, 1.0) as f32;
             let v = self.count_up(t, 500.0, &|x| self.live(x).pp_fc.round()).round();
@@ -611,16 +642,20 @@ impl Scene {
         }
     }
 
-    fn port_victim(&self, p: &mut P, t: f64, _live: &Live) {
+    fn port_victim(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
         let face = Face::Baloo;
         let (w, h) = (600.0, 132.0);
-        self.cached_layer(p, "victim_bg", 0.0, 0.0, w, h, |q| {
+        let show_bg = live.on("bg");
+        let dim = match live.get("dim") { "light" => 90u8, "dark" => 215, _ => 166 };
+        self.cached_layer(p, &format!("victim_bg_{show_bg}_{dim}"), 0.0, 0.0, w, h, |q| {
             q.rrect(0.0, 0.0, w, h, 13.0, [71, 83, 109, 255]);
-            if let Some(bg) = self.port_bg() {
-                q.cover(bg, 0.0, 0.0, w, h, 13.0, 1.0);
+            if show_bg {
+                if let Some(bg) = self.port_bg() {
+                    q.cover(bg, 0.0, 0.0, w, h, 13.0, 1.0);
+                }
             }
-            q.rrect(0.0, 0.0, w, h, 13.0, [0, 0, 0, 166]);
+            q.rrect(0.0, 0.0, w, h, 13.0, [0, 0, 0, dim]);
         });
         let title = format!("{} - {}", self.map.artist, self.map.title);
         let tw = p.measure(tx, face, &title, 24.0);
@@ -642,7 +677,7 @@ impl Scene {
             ("OD", fmt1(self.map.od), hex("#36849C")),
             ("HP", fmt1(self.map.hp), hex("#9C365B")),
         ];
-        for (i, (k, v, c)) in stats.iter().enumerate() {
+        for (i, (k, v, c)) in stats.iter().enumerate().filter(|_| live.on("stats")) {
             let x = 347.0 + 60.0 * i as f32;
             p.rrect(x, 15.0, 56.0, 58.0, 5.0, *c);
             p.ft(tx, face, k, x + 28.0, 15.0 + 2.0, 24.0, [255, 255, 255, 255], Align::Center);
@@ -661,7 +696,7 @@ impl Scene {
             p.odometer(tx, face, &old, &new, prog, cx, h - 5.0 - 13.0 - 30.0, 24.0, [255, 255, 255, 255], Align::Center);
             p.rrect(cx - 25.0, h - 5.0 - 12.0, 50.0, 10.0, 5.0, cols[i]);
         }
-        let icons: Vec<&Pixmap> = self.mod_icons.iter().filter_map(|(_, i)| i.as_ref()).collect();
+        let icons: Vec<&Pixmap> = if live.on("mods") { self.mod_icons.iter().filter_map(|(_, i)| i.as_ref()).collect() } else { Vec::new() };
         let n = icons.len();
         for (i, img) in icons.iter().enumerate() {
             let right = 375.0 - 25.0 * (n - 1 - i) as f32;
@@ -673,9 +708,10 @@ impl Scene {
     fn port_recomfortaa(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
         let (w, h) = (1152.0, 243.2);
-        self.cached_layer(p, "recomfortaa_bg", 0.0, 0.0, w, h, |q| {
+        let show_bg = live.on("bg");
+        self.cached_layer(p, &format!("recomfortaa_bg_{show_bg}"), 0.0, 0.0, w, h, |q| {
             q.rrect(0.0, 0.0, w, h, 64.0, [40, 40, 40, 255]);
-            if let Some(bg) = self.port_bg() {
+            if let Some(bg) = self.port_bg().filter(|_| show_bg) {
                 q.cover(bg, 0.0, 0.0, w, h, 64.0, 1.1);
             }
             q.rrect(0.0, 0.0, w, h, 64.0, [0, 0, 0, 153]);
@@ -716,7 +752,8 @@ impl Scene {
             q.ft_glow(tx, Face::Comfortaa, ml, left, my, 25.6, sec, Align::Left, shadow, 6.4, 0.0);
             q.ft_glow(tx, Face::ComfortaaBold, &self.map.creator, left + mw1, my, 25.6, white, Align::Left, shadow, 6.4, 0.0);
         };
-        if total > limit {
+        if !live.on("info") {
+        } else if total > limit {
             p.clip(0.0, 0.0, w, 110.0, |q| info(q, x0));
         } else {
             self.cached_layer(p, "recomfortaa_info", 0.0, 0.0, w, 110.0, |q| info(q, x0));
@@ -727,7 +764,7 @@ impl Scene {
         let uw = p.measure(tx, Face::ComfortaaBold, "pp", 51.2);
         let px0 = 172.8 - (nw + uw + 12.8) / 2.0 + 12.8;
         p.ft_glow(tx, Face::ComfortaaBold, &num, px0, 92.0, 64.0, white, Align::Left, shadow, 12.0, 0.0);
-        p.ft_glow(tx, Face::ComfortaaBold, "pp", px0 + nw, 92.0 + 64.0 * 0.8 - 51.2 * 0.8, 51.2, hex("#537fd6"), Align::Left, shadow, 12.0, 0.0);
+        p.ft_glow(tx, Face::ComfortaaBold, "pp", px0 + nw, 92.0 + 64.0 * 0.8 - 51.2 * 0.8, 51.2, live.accent("accent", hex("#537fd6")), Align::Left, shadow, 12.0, 0.0);
         let cols = [hex("#9DF9AA"), hex("#F9EB9D"), hex("#F99D9D")];
         let idx = [3usize, 4, 5];
         for i in 0..3 {
@@ -749,18 +786,21 @@ impl Scene {
             "C" => hex("#ED9DF9"),
             _ => hex("#F99D9D"),
         };
-        p.ft_glow(tx, Face::ComfortaaBold, &grade_label(live.grade), 979.2, 72.0, 96.0, gc, Align::Center, shadow, 18.0, 0.0);
+        if live.on("rank") {
+            p.ft_glow(tx, Face::ComfortaaBold, &grade_label(live.grade), 979.2, 72.0, 96.0, gc, Align::Center, shadow, 18.0, 0.0);
+        }
     }
 
     fn port_monokai(&self, p: &mut P, t: f64, live: &Live) {
         let tx = &self.text;
         let (w, h) = (512.0, 144.0);
-        let purple = hex("#ab9df2");
+        let purple = live.accent("accent", hex("#ab9df2"));
         let white = [255, 255, 255, 255];
         p.rrect(0.0, 0.0, w, 4.0, 0.0, purple);
-        self.cached_layer(p, "monokai_bg", 0.0, 4.0, w, h, |q| {
+        let show_bg = live.on("bg");
+        self.cached_layer(p, &format!("monokai_bg_{show_bg}"), 0.0, 4.0, w, h, |q| {
             q.rrect(0.0, 4.0, w, h, 0.0, [34, 34, 34, 255]);
-            if let Some(bg) = self.port_bg() {
+            if let Some(bg) = self.port_bg().filter(|_| show_bg) {
                 q.cover(bg, 0.0, 4.0, w, h, 0.0, 1.0);
             }
             q.grad(0.0, 4.0, w, h, 0.0, &[(0.0, [0, 0, 0, 204]), (0.4, [0, 0, 0, 77]), (0.6, [0, 0, 0, 77]), (1.0, [0, 0, 0, 204])], 90.0);
@@ -770,7 +810,7 @@ impl Scene {
         let into = ((secs % 10.0) * 1000.0) as f32;
         let fade = (into / 400.0).clamp(0.0, 1.0);
         let rank_on = phase % 2 == 1;
-        let (title_a, rank_a) = if phase == 0 {
+        let (title_a, rank_a) = if phase == 0 || !live.on("rank") {
             (1.0, 0.0)
         } else if rank_on {
             (1.0 - fade, fade)
@@ -801,21 +841,24 @@ impl Scene {
             p.alpha = saved;
         }
         let box_y = cy - 15.0;
-        let mapper_w = (p.measure(tx, Face::UbuntuLight, &self.map.creator, 16.0) + 28.0).min(100.0 + 8.0);
-        p.shadow(12.0, box_y, mapper_w + 6.4, 30.0, 0.0, 4.0, [36, 36, 36, 255]);
-        p.rrect(12.0, box_y, mapper_w + 6.4, 30.0, 0.0, [34, 34, 34, 255]);
-        p.rrect(12.0, box_y, 3.2, 30.0, 0.0, purple);
-        p.rrect(12.0 + mapper_w + 3.2, box_y, 3.2, 30.0, 0.0, purple);
-        user_icon(p, 12.0 + 3.2 + 8.0 + 6.0, box_y + 15.0, 6.0, white);
-        p.ft_mid(tx, Face::UbuntuLight, &clip_text(p, tx, Face::UbuntuLight, &self.map.creator, 16.0, mapper_w - 26.0), 12.0 + 3.2 + 26.0, box_y + 15.0, 16.0, white, Align::Left);
-        let diff_w = (p.measure(tx, Face::UbuntuLight, &self.map.version, 16.0) + 30.0).min(100.0 + 8.0);
-        let dx = w - 12.0 - diff_w - 6.4;
-        p.shadow(dx, box_y, diff_w + 6.4, 30.0, 0.0, 4.0, [36, 36, 36, 255]);
-        p.rrect(dx, box_y, diff_w + 6.4, 30.0, 0.0, [34, 34, 34, 255]);
-        p.rrect(dx, box_y, 3.2, 30.0, 0.0, purple);
-        p.rrect(dx + diff_w + 3.2, box_y, 3.2, 30.0, 0.0, purple);
-        chevrons(p, dx + 3.2 + 8.0 + 6.0, box_y + 15.0, 6.0, hex("#929292"));
-        p.ft_mid(tx, Face::UbuntuLight, &clip_text(p, tx, Face::UbuntuLight, &self.map.version, 16.0, diff_w - 28.0), dx + 3.2 + 28.0, box_y + 15.0, 16.0, white, Align::Left);
+        let boxes = live.on("boxes");
+        if boxes {
+            let mapper_w = (p.measure(tx, Face::UbuntuLight, &self.map.creator, 16.0) + 28.0).min(100.0 + 8.0);
+            p.shadow(12.0, box_y, mapper_w + 6.4, 30.0, 0.0, 4.0, [36, 36, 36, 255]);
+            p.rrect(12.0, box_y, mapper_w + 6.4, 30.0, 0.0, [34, 34, 34, 255]);
+            p.rrect(12.0, box_y, 3.2, 30.0, 0.0, purple);
+            p.rrect(12.0 + mapper_w + 3.2, box_y, 3.2, 30.0, 0.0, purple);
+            user_icon(p, 12.0 + 3.2 + 8.0 + 6.0, box_y + 15.0, 6.0, white);
+            p.ft_mid(tx, Face::UbuntuLight, &clip_text(p, tx, Face::UbuntuLight, &self.map.creator, 16.0, mapper_w - 26.0), 12.0 + 3.2 + 26.0, box_y + 15.0, 16.0, white, Align::Left);
+            let diff_w = (p.measure(tx, Face::UbuntuLight, &self.map.version, 16.0) + 30.0).min(100.0 + 8.0);
+            let dx = w - 12.0 - diff_w - 6.4;
+            p.shadow(dx, box_y, diff_w + 6.4, 30.0, 0.0, 4.0, [36, 36, 36, 255]);
+            p.rrect(dx, box_y, diff_w + 6.4, 30.0, 0.0, [34, 34, 34, 255]);
+            p.rrect(dx, box_y, 3.2, 30.0, 0.0, purple);
+            p.rrect(dx + diff_w + 3.2, box_y, 3.2, 30.0, 0.0, purple);
+            chevrons(p, dx + 3.2 + 8.0 + 6.0, box_y + 15.0, 6.0, hex("#929292"));
+            p.ft_mid(tx, Face::UbuntuLight, &clip_text(p, tx, Face::UbuntuLight, &self.map.version, 16.0, diff_w - 28.0), dx + 3.2 + 28.0, box_y + 15.0, 16.0, white, Align::Left);
+        }
         let bar_y = 4.0 + h - 35.0;
         p.rrect(0.0, bar_y - 4.0, w, 4.0, 0.0, purple);
         p.rrect(0.0, bar_y - 4.0, w * live.progress, 4.0, 0.0, [255, 255, 255, 204]);

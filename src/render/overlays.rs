@@ -227,11 +227,12 @@ impl Scene {
     }
 
     pub fn pp_at(&self, t: f64, snap: &Snapshot) -> f64 {
-        let i = self.pp_curve.partition_point(|c| c.0 <= t);
+        let curve = self.pp_curve();
+        let i = curve.partition_point(|c| c.0 <= t);
         let stars = if i == 0 {
-            self.pp_curve.first().map(|c| c.1).unwrap_or(0.0)
+            curve.first().map(|c| c.1).unwrap_or(0.0)
         } else {
-            self.pp_curve[i - 1].1
+            curve[i - 1].1
         };
         crate::game::pp::mania_pp(stars, snap.counts, self.mods)
     }

@@ -60,6 +60,14 @@ struct Segment {
     mult: f64,
 }
 
+pub struct PortProfile {
+    pub data: crate::profile::Profile,
+    pub avatar: Option<Pixmap>,
+    pub cover: Option<Pixmap>,
+    pub flag: Option<Pixmap>,
+    pub team: Option<Pixmap>,
+}
+
 pub struct Scene {
     pub map: Beatmap,
     pub sim: Simulation,
@@ -89,7 +97,7 @@ pub struct Scene {
     holds: Vec<Vec<(f64, f64)>>,
     title: String,
     mod_icons: Vec<(String, Option<Pixmap>)>,
-    pp_curve: Vec<(f64, f64)>,
+    pp_curve: std::sync::OnceLock<Vec<(f64, f64)>>,
     mods: u32,
     nps: Vec<u32>,
     cover: Option<Pixmap>,
@@ -97,8 +105,9 @@ pub struct Scene {
     cover_blur: Option<Pixmap>,
     play_end: Option<f64>,
     results_bg: Option<Pixmap>,
-    port_bg_img: Option<Pixmap>,
-    port_bpm: std::sync::OnceLock<(Vec<(f64, f64)>, Vec<(f64, f64)>)>,
+    port_bg_img: std::sync::OnceLock<Option<Pixmap>>,
+    port_profile: std::sync::RwLock<(Option<std::time::SystemTime>, Option<std::sync::Arc<PortProfile>>)>,
+    port_bpm: std::sync::RwLock<std::collections::HashMap<usize, std::sync::Arc<(Vec<(f64, f64)>, Vec<(f64, f64)>)>>>,
     port_cache: std::sync::RwLock<std::collections::HashMap<String, std::sync::Arc<Pixmap>>>,
 }
 
@@ -148,21 +157,6 @@ impl Scene {
         } else {
             None
         };
-        let mut pp_curve = Vec::new();
-        if opts.overlays.iter().any(|o| {
-            o.enabled
-                && (matches!(
-                    o.id.as_str(),
-                    "panel" | "hitcount_text" | "nowplaying_disk" | "hitcount_bar"
-                ) || o.id.starts_with("tosu_"))
-        }) {
-            let mut t = map.first_time() as f64;
-            let last = map.last_time() as f64;
-            while t <= last + 1000.0 {
-                pp_curve.push((t, crate::game::stars::star_rating_until(&map, rate, t)));
-                t += 1000.0;
-            }
-        }
         let first = map.first_time();
         let bins = ((map.last_time() - first) / 1000 + 1).max(1) as usize;
         let mut nps = vec![0u32; bins];
@@ -173,14 +167,6 @@ impl Scene {
             }
         }
         let (cover, cover_round, cover_blur) = build_covers(&map);
-        let port_bg_img = if opts.overlays.iter().any(|o| o.enabled && o.id.starts_with("tosu_")) {
-            map.background_path().and_then(|p| load_pixmap(&p)).and_then(|img| {
-                let k = (1280.0 / img.width() as f32).min(1.0);
-                scaled(&img, img.width() as f32 * k, img.height() as f32 * k)
-            })
-        } else {
-            None
-        };
         let segments = build_segments(&map, opts.scroll, rate, opts.bpm_scale);
         let dist = |t: f64| distance(&segments, t);
         let note_d: Vec<f64> = map.notes.iter().map(|n| dist(n.time as f64)).collect();
@@ -279,13 +265,14 @@ impl Scene {
             holds,
             title,
             mod_icons,
-            pp_curve,
+            pp_curve: std::sync::OnceLock::new(),
             mods,
             nps,
             cover,
             cover_round,
-            port_bg_img,
-            port_bpm: std::sync::OnceLock::new(),
+            port_bg_img: std::sync::OnceLock::new(),
+            port_profile: std::sync::RwLock::new((None, None)),
+            port_bpm: std::sync::RwLock::new(std::collections::HashMap::new()),
             port_cache: std::sync::RwLock::new(std::collections::HashMap::new()),
             cover_blur,
             bg_raw,
@@ -312,6 +299,59 @@ impl Scene {
         self.start + frame * (1000.0 / self.opts.fps as f64) * self.rate
     }
 
+    pub(crate) fn pp_curve(&self) -> &Vec<(f64, f64)> {
+        self.pp_curve.get_or_init(|| {
+            let mut out = Vec::new();
+            let mut t = self.map.first_time() as f64;
+            let last = self.map.last_time() as f64;
+            while t <= last + 1000.0 {
+                out.push((t, crate::game::stars::star_rating_until(&self.map, self.rate, t)));
+                t += 1000.0;
+            }
+            out
+        })
+    }
+
+    pub(crate) fn port_bg_image(&self) -> Option<&Pixmap> {
+        self.port_bg_img
+            .get_or_init(|| {
+                self.map.background_path().and_then(|p| load_pixmap(&p)).and_then(|img| {
+                    let k = (1280.0 / img.width() as f32).min(1.0);
+                    scaled(&img, img.width() as f32 * k, img.height() as f32 * k)
+                })
+            })
+            .as_ref()
+    }
+
+    pub(crate) fn profile(&self) -> Option<std::sync::Arc<PortProfile>> {
+        let stamp = std::fs::metadata(crate::profile::file("profile.json")).and_then(|m| m.modified()).ok();
+        {
+            let cur = self.port_profile.read().unwrap();
+            if cur.0 == stamp && (stamp.is_none() || cur.1.is_some()) {
+                return cur.1.clone();
+            }
+        }
+        let loaded = stamp.and_then(|_| crate::profile::load()).map(|data| {
+            let img = |name: &str, max: f32| {
+                load_pixmap(&crate::profile::file(name)).and_then(|p| {
+                    let k = (max / p.width() as f32).min(1.0);
+                    scaled(&p, p.width() as f32 * k, p.height() as f32 * k)
+                })
+            };
+            std::sync::Arc::new(PortProfile {
+                avatar: img("avatar.img", 256.0),
+                cover: img("cover.img", 900.0),
+                flag: img("flag.img", 140.0),
+                team: img("team.img", 140.0),
+                data,
+            })
+        });
+        let mut cur = self.port_profile.write().unwrap();
+        *cur = (stamp, loaded.clone());
+        self.port_cache.write().unwrap().retain(|k, _| !k.starts_with("usercard"));
+        loaded
+    }
+
     pub fn mods_value(&self) -> u32 {
         self.mods
     }
@@ -325,11 +365,12 @@ impl Scene {
     }
 
     pub fn star_at(&self, t: f64) -> f64 {
-        let i = self.pp_curve.partition_point(|c| c.0 <= t);
+        let curve = self.pp_curve();
+        let i = curve.partition_point(|c| c.0 <= t);
         if i == 0 {
-            self.pp_curve.first().map(|c| c.1).unwrap_or(0.0)
+            curve.first().map(|c| c.1).unwrap_or(0.0)
         } else {
-            self.pp_curve[i - 1].1
+            curve[i - 1].1
         }
     }
 

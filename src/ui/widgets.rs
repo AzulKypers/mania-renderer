@@ -516,3 +516,19 @@ pub fn logo_icon(size: u32) -> egui::IconData {
         height: size,
     }
 }
+
+pub fn window_drag(ui: &mut Ui, screen: Rect) {
+    let edge = 8.0;
+    let strips = [
+        Rect::from_min_max(screen.min, pos2(screen.max.x, screen.min.y + 40.0)),
+        Rect::from_min_max(screen.min, pos2(screen.min.x + edge, screen.max.y)),
+        Rect::from_min_max(pos2(screen.max.x - edge, screen.min.y), screen.max),
+        Rect::from_min_max(pos2(screen.min.x, screen.max.y - edge), screen.max),
+    ];
+    for (i, rect) in strips.into_iter().enumerate() {
+        let resp = ui.interact(rect, ui.id().with(("window_drag", i)), Sense::drag());
+        if resp.drag_started() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+    }
+}

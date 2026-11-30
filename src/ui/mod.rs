@@ -2053,6 +2053,7 @@ impl App {
             .show(ctx, |ui| {
                 let screen = ctx.screen_rect();
                 let resp = ui.allocate_rect(screen, Sense::click());
+                widgets::window_drag(ui, screen);
                 ui.painter()
                     .rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(235));
                 let avail = screen.shrink2(vec2(16.0, 44.0));
@@ -2160,6 +2161,7 @@ impl App {
             .show(ctx, |ui| {
                 let screen = ctx.screen_rect();
                 ui.allocate_rect(screen, Sense::click());
+                widgets::window_drag(ui, screen);
                 ui.painter()
                     .rect_filled(screen, Rounding::ZERO, Color32::from_rgb(8, 14, 20));
                 ui.painter().text(
@@ -2405,6 +2407,7 @@ impl App {
             .show(ctx, |ui| {
                 let screen = ctx.screen_rect();
                 ui.allocate_rect(screen, Sense::hover());
+                widgets::window_drag(ui, screen);
                 ui.painter()
                     .rect_filled(screen, Rounding::ZERO, Color32::from_rgb(8, 14, 20));
                 ui.painter().text(
@@ -2717,6 +2720,7 @@ impl App {
             .show(ctx, |ui| {
                 let screen = ctx.screen_rect();
                 ui.allocate_rect(screen, Sense::click());
+                widgets::window_drag(ui, screen);
                 ui.painter()
                     .rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(190));
                 let card = Rect::from_center_size(screen.center(), vec2(820.0, 700.0));
@@ -2873,6 +2877,7 @@ impl App {
             .show(ctx, |ui| {
                 let screen = ctx.screen_rect();
                 ui.allocate_rect(screen, Sense::click());
+                widgets::window_drag(ui, screen);
                 ui.painter()
                     .rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(190));
                 let card = Rect::from_center_size(screen.center(), vec2(660.0, 640.0));
@@ -3005,6 +3010,7 @@ impl App {
             .show(ctx, |ui| {
                 let screen = ctx.screen_rect();
                 ui.allocate_rect(screen, Sense::click());
+                widgets::window_drag(ui, screen);
                 ui.painter().rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(170));
                 let card = Rect::from_center_size(screen.center(), vec2(540.0, 300.0));
                 widgets::section(ui, card, &title);
@@ -3073,6 +3079,7 @@ impl App {
             .show(ctx, |ui| {
                 let screen = ctx.screen_rect();
                 ui.allocate_rect(screen, Sense::click());
+                widgets::window_drag(ui, screen);
                 ui.painter().rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(170));
                 let card = Rect::from_center_size(screen.center(), vec2(620.0, 470.0));
                 widgets::section(ui, card, &title);
@@ -3098,12 +3105,6 @@ impl App {
                         }
                     }
                 }
-                let note = if es {
-                    "Autopilot, Relax, Spun Out, Touch Device y Target Practice no existen en osu!mania."
-                } else {
-                    "Autopilot, Relax, Spun Out, Touch Device and Target Practice do not exist in osu!mania."
-                };
-                ui.painter().text(card.min + vec2(20.0, 386.0), Align2::LEFT_CENTER, note, widgets::font(11.5), theme::DIM);
                 let done = TriStyle { base: theme::TEAL, triangles: true, seed: 41, size: 14.0, drift: true, ..Default::default() };
                 if widgets::tri_button(ui, Rect::from_min_size(card.min + vec2(440.0, 410.0), vec2(160.0, 40.0)), &self.t("done"), None, &done, true, time).clicked() {
                     close = true;
@@ -3136,6 +3137,7 @@ impl App {
             .show(ctx, |ui| {
                 let screen = ctx.screen_rect();
                 ui.allocate_rect(screen, Sense::click());
+                widgets::window_drag(ui, screen);
                 ui.painter()
                     .rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(170));
                 let card = Rect::from_center_size(screen.center(), vec2(480.0, 200.0));

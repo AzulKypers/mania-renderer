@@ -141,9 +141,7 @@ struct App {
     show_help: bool,
     show_mods: bool,
     installing_ffmpeg: bool,
-    update: Option<crate::updater::Release>,
-    update_progress: Option<i32>,
-    update_error: Option<String>,
+    skin_dir_info: Option<(String, std::time::Instant, Vec<usize>, usize)>,
     editor: Option<Editor>,
     show_welcome: bool,
     confirm_exit: bool,
@@ -284,10 +282,6 @@ impl App {
         let (tx, rx) = channel();
         let (enc_tx, enc_rx) = channel();
         worker::detect_encoders(enc_tx);
-        crate::updater::remove_leftovers();
-        if !std::env::vars().any(|(k, _)| k.starts_with("MR_TEST_")) || std::env::var("MR_UPDATE_JSON").is_ok() {
-            worker::run_update_check(tx.clone());
-        }
         let mut app = App {
             show_welcome: s.osu_dir.is_empty(),
             s,
@@ -336,9 +330,7 @@ impl App {
             profile_task: None,
             profile_msg: String::new(),
             installing_ffmpeg: false,
-            update: None,
-            update_progress: None,
-            update_error: None,
+            skin_dir_info: None,
             editor: None,
         };
         if std::env::var("MR_TEST_HELP").is_ok() {
@@ -426,6 +418,39 @@ impl App {
             .get(self.skin_index)
             .map(|s| s.1.clone())
             .unwrap_or_default()
+    }
+
+    fn skin_direction_text(&mut self) -> String {
+        let path = self.selected_skin();
+        let fresh = self
+            .skin_dir_info
+            .as_ref()
+            .is_some_and(|(p, at, _, _)| *p == path && at.elapsed().as_secs() < 2);
+        if !fresh {
+            let changed = self.skin_dir_info.as_ref().is_some_and(|(p, _, _, _)| *p != path);
+            if changed {
+                self.s.scroll_dir = 0;
+            }
+            let (up, total) = if path.is_empty() {
+                (Vec::new(), 0)
+            } else {
+                skin::upscroll_keys(Path::new(&path))
+            };
+            self.skin_dir_info = Some((path, std::time::Instant::now(), up, total));
+        }
+        let (up, total) = self
+            .skin_dir_info
+            .as_ref()
+            .map(|(_, _, up, total)| (up.clone(), *total))
+            .unwrap_or_default();
+        if up.is_empty() {
+            self.t("dir_skin_down")
+        } else if up.len() == total {
+            self.t("dir_skin_up")
+        } else {
+            let keys = up.iter().map(|k| format!("{k}K")).collect::<Vec<_>>().join(", ");
+            self.tf("dir_skin_some", &[keys])
+        }
     }
 
     fn set_osu_folder(&mut self, dir: &Path) -> bool {
@@ -567,6 +592,7 @@ impl App {
                 .filter(|s| !s.is_empty())
                 .map(PathBuf::from),
             skin_hd: self.s.skin_hd,
+            scroll_dir: self.s.scroll_dir,
             results: self.s.show_results,
             map_hs_volume: self.s.map_hs_volume.min(100) as f32 / 100.0,
             skin_hs_volume: self.s.skin_hs_volume.min(100) as f32 / 100.0,
@@ -847,27 +873,6 @@ impl App {
                     };
                     self.progress = if p < 0 { 1.0 } else { p as f32 / 100.0 };
                 }
-                Event::UpdateAvailable(release) => {
-                    if release.version != self.s.skip_update {
-                        self.update = Some(release);
-                    }
-                }
-                Event::UpdateProgress(p) => {
-                    self.update_progress = Some(p);
-                }
-                Event::UpdateDone(result) => match result {
-                    Ok(exe) => {
-                        self.s.save();
-                        crate::settings::save_overlays(&self.overlays);
-                        crate::updater::restart(&exe);
-                        self.allow_close = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                    Err(e) => {
-                        self.update_progress = None;
-                        self.update_error = Some(e);
-                    }
-                },
                 Event::FfmpegDone(result) => {
                     self.installing_ffmpeg = false;
                     self.progress = 0.0;
@@ -1828,7 +1833,7 @@ impl App {
         let before = self.s.scroll.clone();
         field(
             ui,
-            r(606.0, 446.0, 90.0, 26.0),
+            r(606.0, 446.0, 34.0, 26.0),
             &mut self.s.scroll,
             "",
             enabled,
@@ -1844,9 +1849,32 @@ impl App {
         if self.s.scroll != before {
             self.s.scroll_manual = true;
         }
-        let scroll_rect = r(500.0, 446.0, 196.0, 26.0);
+        let scroll_rect = r(500.0, 446.0, 140.0, 26.0);
         ui.interact(scroll_rect, egui::Id::new("scroll_tip"), Sense::hover())
             .on_hover_text(self.t("scroll_hint"));
+        let from_skin = self.skin_direction_text();
+        ui.allocate_new_ui(
+            egui::UiBuilder::new().max_rect(r(644.0, 447.0, 72.0, 24.0)),
+            |ui| {
+                ui.add_enabled_ui(enabled, |ui| {
+                    let short = [self.t("dir_skin"), self.t("dir_down"), self.t("dir_up")];
+                    let long = [from_skin.clone(), self.t("dir_down"), self.t("dir_up")];
+                    let mut v = self.s.scroll_dir.min(2) as usize;
+                    egui::ComboBox::from_id_salt("scrolldir")
+                        .width(68.0)
+                        .selected_text(short[v].clone())
+                        .show_ui(ui, |ui| {
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                            for (i, n) in long.iter().enumerate() {
+                                ui.selectable_value(&mut v, i, n);
+                            }
+                        })
+                        .response
+                        .on_hover_text(format!("{}\n{}", from_skin, self.t("dir_tip")));
+                    self.s.scroll_dir = v as u8;
+                });
+            },
+        );
         widgets::label(
             ui,
             r(720.0, 446.0, 80.0, 26.0),
@@ -2994,75 +3022,6 @@ impl App {
         }
     }
 
-    fn draw_update(&mut self, ctx: &egui::Context) {
-        let Some(release) = self.update.clone() else {
-            return;
-        };
-        let mut action = 0;
-        let time = self.start_time.elapsed().as_secs_f64();
-        let title = self.t("update_title");
-        let text = self.tf("update_text", &[release.version.clone(), crate::updater::current_version().to_string()]);
-        let busy = self.update_progress.is_some();
-        egui::Area::new(egui::Id::new("update"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(pos2(0.0, 0.0))
-            .show(ctx, |ui| {
-                let screen = ctx.screen_rect();
-                ui.allocate_rect(screen, Sense::click());
-                widgets::window_drag(ui, screen);
-                ui.painter().rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(170));
-                let card = Rect::from_center_size(screen.center(), vec2(540.0, 300.0));
-                widgets::section(ui, card, &title);
-                let galley = ui.painter().layout(text.clone(), widgets::font(14.5), theme::TEXT, 500.0);
-                ui.painter().galley(card.min + vec2(20.0, 44.0), galley, theme::TEXT);
-                let notes: String = release.notes.lines().filter(|l| !l.trim().is_empty()).take(6).collect::<Vec<_>>().join("\n");
-                if !notes.is_empty() {
-                    let g = ui.painter().layout(notes, widgets::font(12.0), theme::DIM, 500.0);
-                    ui.painter().with_clip_rect(Rect::from_min_size(card.min + vec2(20.0, 92.0), vec2(500.0, 110.0)))
-                        .galley(card.min + vec2(20.0, 92.0), g, theme::DIM);
-                }
-                let bottom = card.min + vec2(20.0, 222.0);
-                if let Some(p) = self.update_progress {
-                    widgets::progress(ui, Rect::from_min_size(bottom + vec2(0.0, 10.0), vec2(500.0, 6.0)), p as f32 / 100.0);
-                    ui.painter().text(bottom + vec2(0.0, 36.0), Align2::LEFT_CENTER, self.tf("update_downloading", &[p.max(0).to_string()]), widgets::font(13.0), theme::DIM);
-                    return;
-                }
-                if let Some(err) = &self.update_error {
-                    ui.painter().text(card.min + vec2(20.0, 208.0), Align2::LEFT_CENTER, self.tf("update_failed", &[err.clone()]), widgets::font(12.0), theme::CORAL);
-                }
-                let main = TriStyle { base: theme::TEAL, triangles: true, seed: 31, size: 14.0, drift: true, ..Default::default() };
-                let main_label = if release.asset.is_some() { self.t("update_now") } else { self.t("update_open") };
-                if widgets::tri_button(ui, Rect::from_min_size(bottom, vec2(200.0, 48.0)), &main_label, None, &main, !busy, time).clicked() {
-                    action = 1;
-                }
-                if widgets::tri_button(ui, Rect::from_min_size(bottom + vec2(208.0, 0.0), vec2(140.0, 48.0)), &self.t("update_later"), None, &TriStyle::default(), true, time).clicked() {
-                    action = 2;
-                }
-                if widgets::tri_button(ui, Rect::from_min_size(bottom + vec2(356.0, 0.0), vec2(144.0, 48.0)), &self.t("update_skip"), None, &TriStyle::default(), true, time).clicked() {
-                    action = 3;
-                }
-            });
-        match action {
-            1 => {
-                if release.asset.is_some() {
-                    self.update_error = None;
-                    self.update_progress = Some(0);
-                    worker::run_update_install(release, self.tx.clone());
-                } else {
-                    open_url(&release.page);
-                    self.update = None;
-                }
-            }
-            2 => self.update = None,
-            3 => {
-                self.s.skip_update = release.version.clone();
-                self.s.save();
-                self.update = None;
-            }
-            _ => {}
-        }
-    }
-
     fn draw_mods_picker(&mut self, ctx: &egui::Context) {
         if !self.show_mods {
             return;
@@ -3361,7 +3320,6 @@ impl App {
         self.draw_clip(ctx);
         self.draw_editor(ctx);
         self.draw_welcome(ctx);
-        self.draw_update(ctx);
         self.draw_mods_picker(ctx);
         if self.confirm_exit {
             self.confirm_exit = false;

@@ -163,6 +163,15 @@ pub fn flipped_vertical(src: &Pixmap) -> Pixmap {
     out
 }
 
+pub fn flip_in_place(p: &mut Pixmap) {
+    let row = p.width() as usize * 4;
+    let h = p.height() as usize;
+    let (top, bottom) = p.data_mut().split_at_mut(h / 2 * row);
+    for (a, b) in top.chunks_exact_mut(row).zip(bottom.rchunks_exact_mut(row)) {
+        a.swap_with_slice(b);
+    }
+}
+
 pub fn blit_sub(dst: &mut Pixmap, src: &Pixmap, x: f32, y: f32, opacity: f32) {
     let op = (opacity.clamp(0.0, 1.0) * 256.0) as u32;
     if op == 0 {

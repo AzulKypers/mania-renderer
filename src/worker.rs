@@ -73,9 +73,6 @@ pub enum Event {
     EditorFrame(u32, u32, Vec<u8>),
     FfmpegProgress(i32),
     FfmpegDone(Result<(), String>),
-    UpdateAvailable(crate::updater::Release),
-    UpdateProgress(i32),
-    UpdateDone(Result<PathBuf, String>),
 }
 
 pub struct ExportJob {
@@ -349,24 +346,6 @@ pub fn run_preview_clip(item: Item, settings: JobSettings, tx: Sender<Event>) {
             fps: scene.opts.fps,
             audio,
         });
-    });
-}
-
-pub fn run_update_check(tx: Sender<Event>) {
-    std::thread::spawn(move || {
-        if let Ok(Some(release)) = crate::updater::check() {
-            let _ = tx.send(Event::UpdateAvailable(release));
-        }
-    });
-}
-
-pub fn run_update_install(release: crate::updater::Release, tx: Sender<Event>) {
-    std::thread::spawn(move || {
-        let progress_tx = std::sync::Mutex::new(tx.clone());
-        let result = crate::updater::install(&release, &|p| {
-            let _ = progress_tx.lock().unwrap().send(Event::UpdateProgress(p));
-        });
-        let _ = tx.send(Event::UpdateDone(result.map_err(|e| format!("{e:#}"))));
     });
 }
 

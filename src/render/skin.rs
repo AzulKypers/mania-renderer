@@ -1,4 +1,4 @@
-use super::assets::{crop_rows, load_pixmap, rotated_ccw, scaled, tinted};
+use super::assets::{crop_rows, flipped_vertical, load_pixmap, rotated_ccw, scaled, tinted};
 use crate::osu::skin::{parse_colour, parse_list, SkinFiles};
 use std::collections::HashMap;
 use tiny_skia::Pixmap;
@@ -39,6 +39,7 @@ pub struct ColumnSprites {
 }
 
 pub struct SkinSet {
+    pub upside_down: bool,
     pub scale: f32,
     pub columns_x: Vec<f32>,
     pub widths: Vec<f32>,
@@ -140,7 +141,7 @@ impl Loader<'_> {
     }
 }
 
-pub fn build(files: &SkinFiles, keys: usize, width: u32, height: u32) -> SkinSet {
+pub fn build(files: &SkinFiles, keys: usize, width: u32, height: u32, scroll_dir: u8) -> SkinSet {
     let ini = files.ini();
     let skin_version: f32 = ini
         .general
@@ -160,6 +161,11 @@ pub fn build(files: &SkinFiles, keys: usize, width: u32, height: u32) -> SkinSet
         .find(|m| m.keys == keys)
         .map(|m| m.values.clone())
         .unwrap_or_default();
+    let upside_down = match scroll_dir {
+        1 => false,
+        2 => true,
+        _ => ini.mania.iter().find(|m| m.keys == keys).is_some_and(|m| m.upside_down()),
+    };
     let get = |k: &str| {
         cfg.iter()
             .find(|(key, _)| key.eq_ignore_ascii_case(k))
@@ -174,6 +180,16 @@ pub fn build(files: &SkinFiles, keys: usize, width: u32, height: u32) -> SkinSet
             })
             .unwrap_or(d)
     };
+    let flips = |names: &[String]| {
+        skin_version < 2.5
+            || names
+                .iter()
+                .find_map(|k| get(k))
+                .map(|v| v.trim() != "0")
+                .unwrap_or(true)
+    };
+    let upright = |p: Pixmap| if upside_down { flipped_vertical(&p) } else { p };
+    let mirrored = |p: Pixmap, flip: bool| if flip { p } else { upright(p) };
     let s = height as f32 / 480.0;
     let mut widths_u = get("ColumnWidth")
         .map(|v| parse_list(&v))
@@ -312,12 +328,30 @@ pub fn build(files: &SkinFiles, keys: usize, width: u32, height: u32) -> SkinSet
         let lighting_n = scale_frames(loader.frames(&n), lw);
         let n = loader.resolve(get("LightingL"), "lightingL".into());
         let lighting_l = scale_frames(loader.frames(&n), llw);
-        let tail = note_scaled(tail_raw).map(|p| super::assets::flipped_vertical(&p));
+        let tail = note_scaled(tail_raw).map(|p| flipped_vertical(&p));
+        let note_flip = |suffix: &str| {
+            flips(&[
+                format!("NoteFlipWhenUpsideDown{i}{suffix}"),
+                format!("NoteFlipWhenUpsideDown{i}"),
+                "NoteFlipWhenUpsideDown".into(),
+            ])
+        };
+        let key_flip = |suffix: &str| {
+            flips(&[
+                format!("KeyFlipWhenUpsideDown{i}{suffix}"),
+                format!("KeyFlipWhenUpsideDown{i}"),
+                "KeyFlipWhenUpsideDown".into(),
+            ])
+        };
+        let key = key.map(|p| mirrored(p, key_flip("")));
+        let key_down = key_down.map(|p| mirrored(p, key_flip("D")));
+        let lighting_n = lighting_n.into_iter().map(&upright).collect();
+        let lighting_l = lighting_l.into_iter().map(&upright).collect();
         cols.push(ColumnSprites {
-            note: note_scaled(note_raw),
-            head: note_scaled(head_raw),
-            tail,
-            body,
+            note: note_scaled(note_raw).map(|p| mirrored(p, note_flip(""))),
+            head: note_scaled(head_raw).map(|p| mirrored(p, note_flip("H"))),
+            tail: tail.map(|p| mirrored(p, note_flip("T"))),
+            body: body.map(|p| mirrored(p, note_flip("L"))),
             body_style: *body_styles.get(i).or(body_styles.last()).unwrap_or(&1),
             key,
             key_down,
@@ -332,7 +366,7 @@ pub fn build(files: &SkinFiles, keys: usize, width: u32, height: u32) -> SkinSet
         let n = loader.resolve(get(k), d.into());
         loader.get(&n).and_then(|(p, den)| {
             let (nw, _) = natural(&p, den);
-            scaled(&p, nw, full_h)
+            scaled(&p, nw, full_h).map(&upright)
         })
     };
     let stage_left = side(&mut loader, "StageLeft", "mania-stage-left");
@@ -340,7 +374,7 @@ pub fn build(files: &SkinFiles, keys: usize, width: u32, height: u32) -> SkinSet
     let n = loader.resolve(get("StageBottom"), "mania-stage-bottom".into());
     let stage_bottom = loader.get(&n).and_then(|(p, d)| {
         let (nw, nh) = natural(&p, d);
-        scaled(&p, nw * 1.6, nh * 1.6)
+        scaled(&p, nw * 1.6, nh * 1.6).map(&upright)
     });
     let n = loader.resolve(get("StageHint"), "mania-stage-hint".into());
     let stage_hint = loader.get(&n).and_then(|(p, d)| {
@@ -489,14 +523,16 @@ pub fn build(files: &SkinFiles, keys: usize, width: u32, height: u32) -> SkinSet
             _ => [255, 205, 70, 255],
         })
         .collect();
+    let place = |y: f32| if upside_down { height as f32 - y } else { y };
     SkinSet {
+        upside_down,
         scale: s,
         columns_x,
         widths,
         hit_y: hit_pos * s,
         light_y: light_pos * s,
-        judge_y: num("ScorePosition", 325.0) * s,
-        combo_y: num("ComboPosition", 111.0) * s,
+        judge_y: place(num("ScorePosition", 325.0) * s),
+        combo_y: place(num("ComboPosition", 111.0) * s),
         stage_x0,
         stage_x1,
         keys_under_notes: get("KeysUnderNotes")

@@ -7,6 +7,15 @@ pub struct ManiaConfig {
     pub values: HashMap<String, String>,
 }
 
+impl ManiaConfig {
+    pub fn upside_down(&self) -> bool {
+        self.values
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("UpsideDown"))
+            .is_some_and(|(_, v)| v.trim() == "1")
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct SkinIni {
     pub general: HashMap<String, String>,
@@ -153,6 +162,32 @@ pub fn parse_list(value: &str) -> Vec<f32> {
         .split(',')
         .filter_map(|v| v.trim().parse::<f32>().ok())
         .collect()
+}
+
+pub fn upscroll_keys(root: &Path) -> (Vec<usize>, usize) {
+    let file = std::fs::read_dir(root).ok().and_then(|entries| {
+        entries
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case("skin.ini"))
+            .map(|e| e.path())
+    });
+    let Some(bytes) = file.and_then(|p| std::fs::read(p).ok()) else {
+        return (Vec::new(), 0);
+    };
+    let ini = parse_ini(&String::from_utf8_lossy(&bytes));
+    let mut seen = Vec::new();
+    let mut up = Vec::new();
+    for cfg in &ini.mania {
+        if cfg.keys == 0 || seen.contains(&cfg.keys) {
+            continue;
+        }
+        seen.push(cfg.keys);
+        if cfg.upside_down() {
+            up.push(cfg.keys);
+        }
+    }
+    up.sort_unstable();
+    (up, seen.len())
 }
 
 pub fn list_skins(skins_dir: &Path) -> Vec<(String, PathBuf)> {

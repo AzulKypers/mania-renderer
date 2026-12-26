@@ -31,6 +31,7 @@ pub struct SceneOptions {
     pub height: u32,
     pub fps: u32,
     pub scroll: f64,
+    pub scroll_dir: u8,
     pub dim: f32,
     pub bpm_scale: bool,
     pub decimal_comma: bool,
@@ -124,7 +125,7 @@ impl Scene {
     ) -> Scene {
         let rate = crate::osu::replay::rate_for_mods(mods);
         let stars = crate::game::stars::star_rating(&map, rate);
-        let skin = skin::build(skin_files, map.keys, opts.width, opts.height);
+        let skin = skin::build(skin_files, map.keys, opts.width, opts.height, opts.scroll_dir);
         let mod_icons = skin::mod_icons(
             skin_files,
             mods,
@@ -486,6 +487,9 @@ impl Scene {
             return f;
         }
         let sk = &self.skin;
+        if sk.upside_down {
+            assets::flip_in_place(&mut f);
+        }
         let s = sk.scale;
         let h = self.opts.height as f32;
         let now_d = distance(&self.segments, t);
@@ -592,6 +596,10 @@ impl Scene {
         }
         if let Some(c) = sk.judgement_line {
             fill_rect(&mut f, sk.stage_x0, sk.hit_y - s * 0.5, stage_w, s, c, 0.9);
+        }
+
+        if sk.upside_down {
+            assets::flip_in_place(&mut f);
         }
 
         let snap = self.sim.snapshot_at(t);

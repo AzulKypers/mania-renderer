@@ -49,8 +49,8 @@ pub struct Settings {
     pub skin_hs_volume: u32,
     #[serde(rename = "musicVolume")]
     pub music_volume: u32,
-    #[serde(rename = "skipUpdate")]
-    pub skip_update: String,
+    #[serde(rename = "scrollDir")]
+    pub scroll_dir: u8,
     #[serde(rename = "previewVolume")]
     pub preview_volume: u32,
     #[serde(rename = "autoMods")]
@@ -93,7 +93,7 @@ impl Default for Settings {
             map_hs_volume: 100,
             skin_hs_volume: 100,
             music_volume: 100,
-            skip_update: String::new(),
+            scroll_dir: 0,
             preview_volume: 80,
             auto_mods: 0,
         }

@@ -11,7 +11,6 @@ mod render;
 mod settings;
 mod storyboard;
 mod ui;
-mod updater;
 mod video;
 mod worker;
 
@@ -30,6 +29,7 @@ fn test_settings(args: &[String]) -> job::JobSettings {
         map_path: None,
         skin: args.get(1).filter(|s| !s.is_empty()).map(PathBuf::from),
         skin_hd: std::env::var("NOHD").is_err(),
+        scroll_dir: std::env::var("SCROLLDIR").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
         results: std::env::var("NORESULTS").is_err(),
         map_hs_volume: std::env::var("MAPVOL").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
         skin_hs_volume: std::env::var("SKINVOL").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
@@ -252,17 +252,6 @@ fn main() {
                 }
             }
         }
-        Some("updatetest") => match updater::check() {
-            Ok(Some(release)) => {
-                println!("nueva version {} (actual {})", release.version, updater::current_version());
-                match updater::install(&release, &|p| if p % 50 == 0 { println!("  {p}%") }) {
-                    Ok(exe) => println!("instalada en {}", exe.display()),
-                    Err(e) => println!("error: {e:#}"),
-                }
-            }
-            Ok(None) => println!("sin actualizaciones (actual {})", updater::current_version()),
-            Err(e) => println!("no se pudo revisar: {e:#}"),
-        },
         Some("rdperm") if args.len() >= 4 => {
             let seed: i32 = args[2].parse().unwrap_or(0);
             let keys: usize = args[3].parse().unwrap_or(4);
@@ -310,7 +299,7 @@ fn main() {
             ] {
                 println!("{name}: {:?}", files.image(name));
             }
-            let set = render::skin::build(&files, args[3].parse().unwrap_or(4), 1920, 1080);
+            let set = render::skin::build(&files, args[3].parse().unwrap_or(4), 1920, 1080, 0);
             println!(
                 "judgements {:?}",
                 set.judgements.iter().map(|v| v.len()).collect::<Vec<_>>()
